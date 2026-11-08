@@ -1,4 +1,4 @@
-name: Stage npm release
+name: Publish npm release
 
 on:
   push:
@@ -73,7 +73,7 @@ jobs:
           retention-days: 7
 
   publish:
-    name: Stage for npm maintainer 2FA approval
+    name: Publish verified package to npm
     needs: verify
     runs-on: ubuntu-latest
     environment: npm
@@ -84,15 +84,15 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Require a staged-publishing-capable npm CLI
+      - name: Require an OIDC-capable npm CLI
         shell: bash
         run: |
-          NPM_VERSION="$(npm --version)" node -e 'const [major,minor] = process.env.NPM_VERSION.split(".").map(Number); if (major < 11 || (major === 11 && minor < 15)) throw new Error("npm >=11.15.0 required for staged publishing")'
+          NPM_VERSION="$(npm --version)" node -e 'const [major,minor,patch] = process.env.NPM_VERSION.split(".").map(Number); if (major < 11 || (major === 11 && (minor < 5 || (minor === 5 && patch < 1)))) throw new Error("npm >=11.5.1 required for trusted publishing")'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: npm-package
           path: release
-      - name: Stage verified tarball with OIDC and provenance
+      - name: Publish verified tarball with OIDC and provenance
         shell: bash
         run: |
           set -euo pipefail
@@ -114,6 +114,6 @@ jobs:
             if (pkg.repository?.url !== "git+https://github.com/CompN3rd/pi-web-code-review.git") throw new Error("Unexpected artifact repository");
           '
           # npm reports OIDC exchange results at verbose level. Never dump env/JWTs.
-          npm stage publish "${packages[0]}" --access public --provenance --ignore-scripts --registry=https://registry.npmjs.org/ --loglevel=verbose
-          echo '### Staged only — not published' >> "$GITHUB_STEP_SUMMARY"
-          echo 'Review the stage reported above on npmjs.com and approve it with maintainer 2FA. Then verify the public version and provenance before publishing the GitHub release.' >> "$GITHUB_STEP_SUMMARY"
+          npm publish "${packages[0]}" --access public --provenance --ignore-scripts --registry=https://registry.npmjs.org/ --loglevel=verbose
+          echo '### Published to npm' >> "$GITHUB_STEP_SUMMARY"
+          echo 'The verified tarball was published directly with OIDC and provenance. No npm stage approval is required. Verify the public version, integrity and provenance before publishing the GitHub release.' >> "$GITHUB_STEP_SUMMARY"

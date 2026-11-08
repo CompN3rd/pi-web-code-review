@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Delivery
+
+- Publish future npm releases directly through the owner-authorized OIDC trusted publisher after GitHub `npm` environment approval. Keep the isolated verified-tarball job and provenance; remove the separate npm stage/2FA approval step.
+
 ## 0.4.0
 
 ### Changed
