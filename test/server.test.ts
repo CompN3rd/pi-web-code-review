@@ -4,16 +4,22 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ServerPluginActivationContext, ServerPluginPeerRequestContext } from "@jmfederico/pi-web/server-plugin-api";
+import type { ServerPluginActivationContextV5 as ServerPluginActivationContext, ServerPluginPeerRequestContextV5 as ServerPluginPeerRequestContext } from "@jmfederico/pi-web/server-plugin-api";
 import { requestGit } from "../src/server.js";
 import { snapshot } from "../src/browser/model.js";
 
 function request(input: ServerPluginPeerRequestContext["input"], operation = "diff"): ServerPluginPeerRequestContext {
-  return { operation, input, project: { id: "p", name: "P", path: "/repo" }, workspace: { id: "w", projectId: "p", path: "/repo", label: "main", isMain: true }, signal: new AbortController().signal };
+  return { operation, input, scope: { kind: "workspace", project: { id: "p", name: "P", path: "/repo" }, workspace: { id: "w", projectId: "p", path: "/repo", label: "main", isMain: true } }, signal: new AbortController().signal };
 }
 const success = { exitCode: 0, signal: null, stdout: "", stderr: "", stdoutTruncated: false, stderrTruncated: false };
 
 describe("read-only Git peer", () => {
+  it.each(["machine", "project"] as const)("rejects %s scope before executing", async (kind) => {
+    const exec = vi.fn<ServerPluginActivationContext["execFile"]>();
+    const scope = kind === "machine" ? { kind } : { kind, project: { id: "p", name: "P", path: "/repo" } };
+    await expect(requestGit(exec, { ...request({ source: "git-staged" }), scope })).rejects.toThrow("requires workspace scope");
+    expect(exec).not.toHaveBeenCalled();
+  });
   it.each([3, 20, 100, "all"])("accepts diff context %s", async (context) => {
     const exec = vi.fn<ServerPluginActivationContext["execFile"]>().mockResolvedValue(success);
     await requestGit(exec, request({ source: "git-unstaged", path: "a.ts", context }));
@@ -65,7 +71,8 @@ it("reads staged and unstaged snapshots from a real Git repository without modif
     return { ...success, stdout: result.stdout, stderr: result.stderr };
   };
   const staged = request({ source: "git-staged", path: "a.ts" });
-  const scope = { ...staged, workspace: { ...staged.workspace, path: root } };
+  if (staged.scope.kind !== "workspace") throw new Error("Missing workspace fixture");
+  const scope = { ...staged, scope: { ...staged.scope, workspace: { ...staged.scope.workspace, path: root } } };
   expect(await requestGit(adapter, scope)).toContain("+staged");
   expect(await requestGit(adapter, { ...scope, input: { source: "git-unstaged", path: "a.ts" } })).toContain("+working");
   for (const source of ["git-staged", "git-unstaged"]) {
@@ -96,7 +103,8 @@ it("overrides diff.submodule=diff so nested file coordinates never enter the git
     return { ...success, stdout: result.stdout, stderr: result.stderr };
   };
   const input = request({ source: "git-unstaged", path: "child" });
-  const output = await requestGit(adapter, { ...input, workspace: { ...input.workspace, path: root } });
+  if (input.scope.kind !== "workspace") throw new Error("Missing workspace fixture");
+  const output = await requestGit(adapter, { ...input, scope: { ...input.scope, workspace: { ...input.scope.workspace, path: root } } });
   expect(output).toEqual(expect.stringContaining("Subproject commit"));
   expect(output).not.toContain("nested.ts");
   if (typeof output !== "string") throw new Error("Expected a diff");

@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, it, vi } from "vitest";
-import type { ServerPluginActivationContext, ServerPluginPeerRequestContext } from "@jmfederico/pi-web/server-plugin-api";
+import type { ServerPluginActivationContextV5 as ServerPluginActivationContext, ServerPluginPeerRequestContextV5 as ServerPluginPeerRequestContext } from "@jmfederico/pi-web/server-plugin-api";
 import { requestGit } from "../src/server.js";
 import { parseComparison, type GitComparison } from "../src/protocol.js";
 import { anchorInSnapshot, reviewMarkdown, snapshot, type Comment } from "../src/browser/model.js";
@@ -14,7 +14,7 @@ const base = "a".repeat(40); const head = "b".repeat(40); const ancestor = "c".r
 const comparison = { baseRef: "main", headRef: "HEAD", mode: "merge-base" as const, base, head };
 const success = { exitCode: 0, signal: null, stdout: "", stderr: "", stdoutTruncated: false, stderrTruncated: false };
 function request(input: ServerPluginPeerRequestContext["input"], operation = "compare", path = "/repo"): ServerPluginPeerRequestContext {
-  return { operation, input, project: { id: "p", name: "P", path }, workspace: { id: "w", projectId: "p", path, label: "main", isMain: true }, signal: new AbortController().signal };
+  return { operation, input, scope: { kind: "workspace", project: { id: "p", name: "P", path }, workspace: { id: "w", projectId: "p", path, label: "main", isMain: true } }, signal: new AbortController().signal };
 }
 
 describe("revision comparisons", () => {

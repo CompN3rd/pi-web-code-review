@@ -1,4 +1,4 @@
-import type { PiWebServerPlugin, ServerPluginActivationContext, ServerPluginPeerRequestContext } from "@jmfederico/pi-web/server-plugin-api";
+import type { PiWebServerPluginV5, ServerPluginActivationContextV5, ServerPluginPeerRequestContextV5 } from "@jmfederico/pi-web/server-plugin-api";
 import { isCommitId, isGitSource, isRevision, isWorkspacePath, MAX_FILES, MAX_TEXT_LENGTH, parseComparison, record } from "./protocol.js";
 
 // Do not inherit the repository/index of the process hosting the daemon.
@@ -7,8 +7,10 @@ const gitEnvironment = [
   "GIT_OBJECT_DIRECTORY", "GIT_PREFIX", "GIT_QUARANTINE_PATH", "GIT_WORK_TREE",
 ];
 
-export async function requestGit(execFile: ServerPluginActivationContext["execFile"], request: ServerPluginPeerRequestContext) {
-  const { input, operation, workspace, signal } = request;
+export async function requestGit(execFile: ServerPluginActivationContextV5["execFile"], request: ServerPluginPeerRequestContextV5) {
+  if (request.scope.kind !== "workspace") throw new Error("Code Review requires workspace scope");
+  const { input, operation, signal } = request;
+  const { workspace } = request.scope;
   if (!record(input) || !isGitSource(input["source"])) throw new Error("Invalid Git review source");
   if (operation !== "changes" && operation !== "diff" && operation !== "compare") throw new Error("Unknown review operation");
   const run = async (args: string[]) => {
@@ -58,8 +60,8 @@ export async function requestGit(execFile: ServerPluginActivationContext["execFi
   return output;
 }
 
-const plugin: PiWebServerPlugin = {
-  apiVersion: 3,
+const plugin: PiWebServerPluginV5 = {
+  apiVersion: 5,
   name: "Code Review",
   activate: ({ execFile }) => ({ peer: { request: (request) => requestGit(execFile, request) } }),
 };

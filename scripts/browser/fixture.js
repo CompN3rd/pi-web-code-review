@@ -23,7 +23,7 @@ const expandedDiff = `@@ -1,91 +1,97 @@\n${Array.from({ length: 83 }, (_, i) => 
 const lifetime = new AbortController();
 const activation = await plugin.activate({ apiVersion: 5, pluginId: 'review-acceptance', runtimePluginId: 'review-acceptance', html, svg, signal: lifetime.signal, lifetimeSignal: lifetime.signal });
 let styleRoots = 0;
-await activation.start({ signal: lifetime.signal, capabilities: { resolve: capability => capability.parse({
+await activation.start({ signal: lifetime.signal, capabilities: { resolve: capability => capability.parse(capability.id === 'markdown-rendering' ? { render: ({ text }) => html`${text}` } : {
   createController(host, options) {
     if (!options.sharedUi) throw new Error('Missing shared UI opt-in');
     // Exercise Lit lifecycle integration. The host's shared stylesheet is not replicated here.

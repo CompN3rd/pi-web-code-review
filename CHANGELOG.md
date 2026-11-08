@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.0
+
+### Changed
+
+- Require PI WEB **>=1.202611.1** and use **server API v5**, retaining read-only workspace-scoped Git operations and rejecting machine/project requests before execution.
+- Render saved-comment previews through the host's public shared Markdown capability, including eligible syntax extensions and code-fence previews. Remove the private parser and direct Marked dependency. Preview links now follow host document policy; stored comments and exported/composer feedback are unchanged.
+- Register interface messages for host language packs, update controls and direction live without losing drafts, format counts through the host, and retain English fallback. No translated language pack is bundled; coordinate labels and backend diagnostics remain verbatim.
+- Keep file rows compact for every pointer type; size larger source/editor controls by container space instead of coarse-pointer detection. Preserve inherited theme tokens and public stylesheet integration.
+- Pin the minimum development host and check both that version and npm's latest host in CI.
+
+### Validation and limits
+
+- Typecheck, lint, **114 tests**, build, unpacked/packed artifact smoke and Chromium checks pass. Dark/light desktop and phone screenshots were inspected.
+- Runtime dependency audit: 0 advisories. Full development lockfile audit: 14 advisories (12 moderate, 2 high); no runtime dependencies are shipped.
+- Live-host shared styling/Markdown, federation, actual send acceptance and real-device checks remain follow-up work. No host installation or daemon restart was performed.
+
 ## 0.3.0
 
 ### Added

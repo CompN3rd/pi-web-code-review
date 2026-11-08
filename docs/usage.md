@@ -1,6 +1,8 @@
 # Code Review workflow
 
-Version **0.3.0** requires **PI WEB >=1.202610.6**. Automated tests, builds, artifact smoke checks and production-bundle Chromium checks passed against `1.202610.6`; live-host testing remains outstanding. See [compatibility results](compatibility.md) for the validation limits.
+Version **0.4.0** requires **PI WEB >=1.202611.1**. Automated tests, builds, artifact smoke checks and production-bundle Chromium checks passed against `1.202611.1`; live-host testing remains outstanding. See [compatibility results](compatibility.md) for the validation limits.
+
+Saved-comment previews use PI WEB's shared Markdown renderer, including enabled syntax extensions. The host escapes raw HTML, omits images, and permits safe external links; workspace-relative links remain text. Exported feedback and composer text stay unchanged. The interface supports host localization catalogs with English fallback; no translated language pack is bundled. Language changes preserve your current file, range and draft. File contents, coordinate/provenance labels, exported feedback and backend diagnostics remain verbatim.
 
 ## Install the standalone package
 

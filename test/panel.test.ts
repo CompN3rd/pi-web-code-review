@@ -1,17 +1,18 @@
 // @vitest-environment happy-dom
 import { html, render, svg } from "lit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FileContentResponse, PluginActivationResultV5, PluginPromptChip } from "@jmfederico/pi-web/plugin-api";
+import type { FileContentResponse, PluginActivationResultV5, PluginLocalization, PluginPromptChip } from "@jmfederico/pi-web/plugin-api";
 import plugin from "../src/browser/index.js";
 import { ReviewPanel } from "../src/browser/panel.js";
 import { preferencesKey } from "../src/browser/preferences.js";
 import { stylesheetIntegration } from "../src/browser/styling.js";
-import { renderReviewMarkdown } from "../src/browser/markdown.js";
+import { markdownRendering } from "../src/browser/markdown.js";
 import { ReviewStore, storagePrefix, workspaceKey, type Comment } from "../src/browser/model.js";
 import { context, savedComment } from "./context.js";
 import { IDBFactory } from "fake-indexeddb";
 import { deferred } from "./storageSupport.js";
 import { record, type GitComparison } from "../src/protocol.js";
+import { localizationFixture } from "./localizationSupport.js";
 
 const cleanups: (() => void)[] = [];
 class TestChannel {
@@ -45,11 +46,12 @@ function reviewPanel(host: HTMLElement): ReviewPanel {
 function button(panel: ReviewPanel, text: string): HTMLButtonElement {
   return required([...panel.shadowRoot?.querySelectorAll("button") ?? []].find((candidate) => candidate.textContent.trim() === text));
 }
-async function mount(ctx = context()) {
+async function mount(ctx = context(), localization?: PluginLocalization) {
   const lifetime = new AbortController();
-  const activation: PluginActivationResultV5 = await plugin.activate({ apiVersion: 5, pluginId: "review", runtimePluginId: "review", html, svg, signal: new AbortController().signal, lifetimeSignal: lifetime.signal });
+  const activation: PluginActivationResultV5 = await plugin.activate({ apiVersion: 5, pluginId: "review", runtimePluginId: "review", html, svg, signal: new AbortController().signal, lifetimeSignal: lifetime.signal, ...(localization === undefined ? {} : { localization }) });
   const createController = vi.fn();
-  await activation.start?.({ signal: lifetime.signal, capabilities: { resolve: (capability) => capability.parse({ createController, registerRoot: vi.fn(), subscribe: vi.fn() }) } });
+  const renderMarkdown = vi.fn(({ text }: { text: string }) => html`${text}`);
+  await activation.start?.({ signal: lifetime.signal, capabilities: { resolve: (capability) => capability.parse(capability.id === "markdown-rendering" ? { render: renderMarkdown } : { createController, registerRoot: vi.fn(), subscribe: vi.fn() }) } });
   const contribution = required(activation.contributions.workspacePanels?.[0]);
   const host = document.createElement("div"); document.body.append(host);
   render(contribution.render(ctx), host);
@@ -57,7 +59,7 @@ async function mount(ctx = context()) {
   if (!(panel instanceof ReviewPanel)) throw new Error("Review panel missing");
   cleanups.push(() => { lifetime.abort(); void activation.dispose?.(new AbortController().signal); });
   await vi.waitFor(() => { expect(button(panel, "a.ts")).toBeDefined(); });
-  return { panel, ctx, host, contribution, lifetime, activation, createController };
+  return { panel, ctx, host, contribution, lifetime, activation, createController, renderMarkdown };
 }
 async function open(panel: ReviewPanel) {
   await vi.waitFor(() => { expect(button(panel, "a.ts")).toBeDefined(); });
@@ -83,6 +85,30 @@ async function setLayout(panel: ReviewPanel, layout: "focus" | "workbench") {
 }
 
 describe("standalone Review panel", () => {
+  it("updates translated controls and direction without replacing a draft, and releases observers on disconnect", async () => {
+    const fixture = localizationFixture();
+    const { panel, host, contribution, ctx } = await mount(context(), fixture.localization);
+    await open(panel);
+    required(panel.shadowRoot?.querySelector<HTMLButtonElement>('[aria-label="Current line 1"]')).click();
+    await panel.updateComplete; await editBody(panel, "Keep this draft **unchanged**");
+    const editor = required(panel.shadowRoot?.querySelector<HTMLTextAreaElement>(".editor textarea"));
+    fixture.update({ save: "Guardar comentario", settings: "Ajustes", currentLine: "Línea {line}" }, "rtl");
+    await panel.updateComplete;
+    expect(button(panel, "Guardar comentario")).toBeDefined();
+    expect(button(panel, "Ajustes")).toBeDefined();
+    expect(panel.shadowRoot?.querySelector('[aria-label="Línea 1"]')).not.toBeNull();
+    expect(panel.shadowRoot?.querySelector(".review-panel")?.getAttribute("dir")).toBe("rtl");
+    expect(panel.shadowRoot?.querySelector(".editor textarea")).toBe(editor);
+    expect(editor.value).toBe("Keep this draft **unchanged**");
+    expect(fixture.namespaces).toEqual(["review"]);
+    expect(fixture.subscribers).toBe(1);
+    render(null, host); expect(fixture.subscribers).toBe(0);
+    render(contribution.render(ctx), host); await panel.updateComplete;
+    expect(fixture.subscribers).toBe(1);
+    fixture.update({}); await panel.updateComplete;
+    expect(button(panel, "Save comment")).toBeDefined();
+    expect(editor.value).toBe("Keep this draft **unchanged**");
+  });
   it("retains file, draft and scroll when leaving and returning to Review", async () => {
     const { panel, host, contribution, ctx } = await mount(); await open(panel);
     required(panel.shadowRoot?.querySelector<HTMLButtonElement>('[aria-label="Current line 1"]')).click();
@@ -305,7 +331,7 @@ describe("standalone Review panel", () => {
     const store = required(panel.store);
     expect((await store.load(workspaceKey(ctx)))[0]).toMatchObject({ start: 1, end: 3, body: "**Fix** this", source: "files" });
     expect(panel.shadowRoot?.querySelector("article strong")?.textContent).toContain("a.ts:1-3");
-    expect(panel.shadowRoot?.querySelector("article .markdown strong")?.textContent).toBe("Fix");
+    expect(panel.shadowRoot?.querySelector("article .markdown")?.textContent).toContain("**Fix**");
     button(panel, "Edit comment").click();
     await vi.waitFor(() => { expect(button(panel, "Save comment").disabled).toBe(false); });
     const end = required([...panel.shadowRoot?.querySelectorAll<HTMLInputElement>('.editor input') ?? []].find((input) => input.parentElement?.textContent.includes("End line") === true));
@@ -544,10 +570,14 @@ describe("standalone Review panel", () => {
     await vi.waitFor(() => { expect(vi.spyOn(first.ctx.prompt, "removeChip")).toHaveBeenCalledOnce(); });
     await vi.waitFor(() => { expect(first.panel.shadowRoot?.textContent).toContain("remote edit"); });
   });
-  it("never renders executable Markdown or remote images", () => {
-    const host = document.createElement("div");
-    render(renderReviewMarkdown(html, '**safe** <script>alert(1)</script> <img src="https://tracker/" onerror="alert(1)"> [bad](javascript:alert(1))'), host);
-    expect(host.querySelector("strong")?.textContent).toBe("safe");
-    expect(host.querySelector("script,img,[onerror],[href^='javascript:']")).toBeNull();
+  it("requires shared Markdown and forwards unchanged comments with their actual machine", async () => {
+    const ctx = context();
+    ctx.machine = { ...ctx.machine, id: "remote" };
+    const { panel, renderMarkdown } = await mount(ctx);
+    await required(panel.store).add(workspaceKey(ctx), savedComment);
+    panel.refreshFeedback();
+    await vi.waitFor(() => { expect(renderMarkdown).toHaveBeenCalledWith({ machineId: "remote", text: savedComment.body, allowManualPreview: true }); });
+    expect(plugin.requires).toContain(markdownRendering);
+    expect(() => markdownRendering.parse({})).toThrow("markdown-rendering");
   });
 });

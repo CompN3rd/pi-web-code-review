@@ -19,7 +19,7 @@ assert.equal(entry.machineSpecific, true);
 assert(!relative(resolve(root, entry.browserRoot), resolve(root, entry.module)).startsWith(".."));
 assert(relative(resolve(root, entry.browserRoot), resolve(root, entry.serverModule)).startsWith(".."));
 const server = (await import(pathToFileURL(resolve(root, entry.serverModule)).href)).default;
-assert.equal(server.apiVersion, 3);
+assert.equal(server.apiVersion, 5);
 let command;
 const serverActivation = await server.activate({ execFile: async (input) => {
   command = input;
@@ -30,14 +30,15 @@ const serverActivation = await server.activate({ execFile: async (input) => {
 } });
 const workspace = { id: "w", projectId: "p", path: "/workspace", label: "main", isMain: true };
 const lifetime = new AbortController();
-assert.deepEqual(await serverActivation.peer.request({ workspace, operation: "changes", input: { source: "git-staged" }, signal: lifetime.signal }), ["a.ts"]);
+const scope = { kind: "workspace", project: { id: "p", name: "P", path: workspace.path }, workspace };
+assert.deepEqual(await serverActivation.peer.request({ scope, operation: "changes", input: { source: "git-staged" }, signal: lifetime.signal }), ["a.ts"]);
 assert.equal(command.cwd, workspace.path);
 assert(command.args.includes("--cached"));
 assert(command.args.includes("--submodule=short"));
-const comparison = await serverActivation.peer.request({ workspace, operation: "compare", input: { source: "git-compare", baseRef: "main", headRef: "HEAD", mode: "merge-base" }, signal: lifetime.signal });
+const comparison = await serverActivation.peer.request({ scope, operation: "compare", input: { source: "git-compare", baseRef: "main", headRef: "HEAD", mode: "merge-base" }, signal: lifetime.signal });
 assert.equal(comparison.base, "c".repeat(40));
 assert.equal(comparison.head, "b".repeat(40));
-assert.deepEqual(await serverActivation.peer.request({ workspace, operation: "changes", input: { source: "git-compare", comparison }, signal: lifetime.signal }), ["a.ts"]);
+assert.deepEqual(await serverActivation.peer.request({ scope, operation: "changes", input: { source: "git-compare", comparison }, signal: lifetime.signal }), ["a.ts"]);
 assert(command.args.includes(comparison.base));
 assert(command.args.includes(comparison.head));
 
@@ -52,7 +53,7 @@ try {
   assert.equal(browser.apiVersion, 5);
   const activation = await browser.activate({ html, svg, runtimePluginId: "smoke", pluginId: "smoke", signal: new AbortController().signal, lifetimeSignal: lifetime.signal });
   let sharedUi = false;
-  await activation.start({ signal: lifetime.signal, capabilities: { resolve: capability => capability.parse({ createController: (_host, options) => { sharedUi = options.sharedUi; }, registerRoot() {}, subscribe() {} }) } });
+  await activation.start({ signal: lifetime.signal, capabilities: { resolve: capability => capability.parse(capability.id === "markdown-rendering" ? { render: ({ text }) => html`${text}` } : { createController: (_host, options) => { sharedUi = options.sharedUi; }, registerRoot() {}, subscribe() {} }) } });
   const contribution = activation.contributions.workspacePanels[0];
   const context = {
     machine: { id: "local", name: "Local", kind: "local" }, workspace,

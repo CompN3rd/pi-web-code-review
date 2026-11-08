@@ -1,6 +1,6 @@
 {
   "name": "@compn3rd/pi-web-code-review",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publishConfig": {
     "access": "public"
   },
@@ -36,7 +36,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@jmfederico/pi-web": "^1.202610.6",
+    "@jmfederico/pi-web": "1.202611.1",
     "@noble/hashes": "^2.4.0",
     "@playwright/test": "^1.64.1",
     "@types/node": "^24.13.3",
@@ -45,7 +45,6 @@
     "globals": "^17.7.0",
     "happy-dom": "^20.11.1",
     "lit": "^3.3.3",
-    "marked": "^18.0.6",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.63.0",
     "vite": "^8.3.5",

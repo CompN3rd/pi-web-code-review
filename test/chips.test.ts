@@ -93,7 +93,7 @@ describe("published composer-chip contract", () => {
   it("fails closed without chips or a ready session in the panel's workspace", async () => {
     const { ctx, chips } = await fixture();
     delete ctx.prompt.setChip;
-    await expect(chips.attach(ctx)).rejects.toThrow("composer-chip API");
+    await expect(chips.attach(ctx)).rejects.toThrow("composer-chip");
     const other = context();
     other.state = { ...other.state, selectedSession: { id: "s", cwd: "/other", pending: false, archived: false } };
     await expect(chips.attach(other)).rejects.toThrow("ready, unarchived");

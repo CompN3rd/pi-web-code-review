@@ -4,7 +4,7 @@ A standalone Review tab for workspace files, staged/unstaged Git changes, and ac
 
 ## Requirements and installation
 
-Version **0.3.0** requires **PI WEB >=1.202610.6**, Node.js **>=22.19.0**, and Git for staged/unstaged and revision-comparison review. Tested against PI WEB `1.202610.6`; later releases have not been independently verified.
+Version **0.4.0** requires **PI WEB >=1.202611.1**, Node.js **>=22.19.0**, and Git for staged/unstaged and revision-comparison review. Checked against PI WEB `1.202611.1`; CI also checks the latest published host.
 
 Install `npm:@compn3rd/pi-web-code-review` through **Settings → Pi packages** on the target machine, then enable **Code Review** in **Settings → PI WEB plugins**. For local builds and manual installation, see the [usage guide](docs/usage.md).
 
@@ -39,7 +39,7 @@ Click or tap a line number to open an inline comment editor. Shift-click extends
 
 ## Validation
 
-Typechecking, lint, **109 tests**, builds, and unpacked/packed artifact smoke checks pass. Production-bundle Chromium checks cover dark/light palettes, phone widths **360/390/430px**, wrapping, settings, draft preservation, sheets, keyboard modality, range editing and mocked composer attachment. `npm audit --omit=dev` reports no known vulnerabilities; the full development tree currently reports 5 advisories (3 moderate, 2 high). These tooling dependencies are not shipped as runtime dependencies.
+Typechecking, lint, **114 tests**, builds, artifact smoke and production-bundle Chromium checks pass. See [compatibility results](docs/compatibility.md) for check coverage, dependency audit and limitations.
 
 Live-host shared styling, real phone keyboards, remote-machine behavior and end-to-end send acceptance remain follow-up validation; they are not claimed as completed.
 
@@ -50,7 +50,7 @@ Adapted from the Code Review UI branch and PI WEB's MIT-licensed plugin examples
 ## Community discovery
 
 This package declares `piWeb.plugins` and the `pi-web.dev-plugin`, `pi-package`,
-and `pi-web-plugin` npm keywords required by the
+and `pi-web-plugin` npm keywords. The project-specific `pi-web.dev-plugin` keyword is used by the
 [PI WEB community directory](https://pi-web.dev/community-plugins). No separate
 registration or submission is needed. Discovery requires publishing a new public
 npm version containing this metadata; npm search indexing may take time. Source

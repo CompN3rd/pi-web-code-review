@@ -12,11 +12,13 @@ npm run check:browser
 On Linux CI, install browser libraries with `npx playwright install --with-deps chromium`.
 `check:browser` uses the built production bundle; rebuild after source edits. It now uses the project's pinned Playwright dependency by default (an explicit Playwright module path remains supported).
 
-The GitHub Actions **Review UI** workflow runs the same gates for pull requests, main pushes and manual dispatch. Screenshots are uploaded as `review-ui-screenshots`, including partial output on failure. Locally they are in ignored `artifacts/review-ui/`.
+The GitHub Actions **Review UI** workflow runs the same gates for pull requests, main pushes and manual dispatch against PI WEB `1.202611.1` (the pinned minimum) and the latest published host. Latest-host installation leaves the committed lockfile unchanged. Screenshots are uploaded as `review-ui-screenshots-<host>`, including partial output on failure. Locally they are in ignored `artifacts/review-ui/`.
 
 ## Automated coverage
 
 - Type checking, lint, unit tests and standalone artifact checks.
+- Server v5 rejects non-workspace scopes without launching Git.
+- DOM tests exercise live translated labels, RTL direction, draft preservation, Markdown machine/text forwarding and localization observer cleanup.
 - Real Git staged/unstaged tests proving whole-file context uses the correct endpoint, highlights additions/deletions and does not modify the index.
 - Server validation rejects malformed/unbounded context arguments.
 - Production Chromium checks expand and collapse context, preserve saved-comment markers/fingerprints, and disable context changes during a draft.
@@ -32,10 +34,11 @@ Inspect the artifact images before merging; these are review evidence, not pixel
 3. Phone images: no page-level horizontal overflow, controls remain reachable, dialogs and editor are usable.
 4. Check the terminal assertion result as well as screenshots: a screenshot alone cannot prove scroll restoration or saved-comment safety.
 
-## Live-host acceptance before release
+## Live-host follow-up acceptance
 
-The automated fixture supplies a sample peer and host facade. It is not a live PI WEB test. In a safely installed development copy, verify:
+The automated fixture supplies sample peer, stylesheet and Markdown facades. It is not a live PI WEB test or a test of the host's sanitizer, syntax extensions or actual shared CSS. Live checks remain follow-up work under the [release gate](composer-design.md#release-gate). In a safely installed development copy, verify:
 
+- Confirm shared Markdown syntax extensions, safe-link/image policy, theme adoption and live language changes with a retained draft. Test a narrow panel using both mouse and coarse-pointer input; file rows should stay compact.
 - Open a real long diff, scroll vertically/horizontally, switch to chat and back. Repeat with a draft and with Compare. Confirm frozen endpoints do not unexpectedly move.
 - Repeat on a phone-sized viewport where the host scroll container, rather than the code pane, scrolls.
 - Expand 3 → 20 → 100 → Whole file, then collapse; keep the same changed lines in focus. Try staged-only content, a deleted file, multiple hunks, and a comparison whose target differs from the working tree.

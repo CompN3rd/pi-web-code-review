@@ -1,8 +1,8 @@
 import { LitElement, html, type PropertyValues } from "lit";
 import { reviewStyles } from "./styles.js";
 import { readPreferences, writePreferences, type ReviewLayout, type ReviewPreferences } from "./preferences.js";
-import { renderReviewMarkdown } from "./markdown.js";
-import type { FileTreeEntry, WorkspacePanelContext } from "@jmfederico/pi-web/plugin-api";
+import { createReviewText, type ReviewText } from "./localization.js";
+import type { FileTreeEntry, MarkdownRenderingCapability, WorkspacePanelContext } from "@jmfederico/pi-web/plugin-api";
 import { isGitSource, isWorkspacePath, MAX_FILES, MAX_TEXT_LENGTH, parseComparison, parseDiff, parsePaths, type GitComparison, type ReviewSource } from "../protocol.js";
 import { anchorInSnapshot, anchorLabel, randomId, ReviewStore, reviewMarkdown, snapshot, sourceLabel, workspaceKey, type Anchor, type Comment, type Row, type Snapshot } from "./model.js";
 import type { ReviewChips } from "./chips.js";
@@ -23,6 +23,11 @@ export class ReviewPanel extends LitElement {
   chips: ReviewChips | undefined;
   store: ReviewStore | undefined;
   lifetime: AbortSignal | undefined;
+  text: ReviewText = createReviewText();
+  markdown: MarkdownRenderingCapability | undefined;
+  private renderMarkdown(text: string) {
+    return this.markdown?.render({ machineId: this.context.machine.id, text, allowManualPreview: true }) ?? text;
+  }
   private preferences = readPreferences();
   private settingsLayout: ReviewLayout = this.preferences.layout;
   private dialogKind: "settings" | "files" | "notes" | undefined;
@@ -379,122 +384,127 @@ export class ReviewPanel extends LitElement {
     const editor = this.editor;
     if (editor === undefined) return null;
     const valid = !this.viewLoading && editor.hash === this.view?.hash && anchorInSnapshot(editor, this.view);
-    return html`<section class="editor" aria-label="Comment editor">
-      <strong>${anchorLabel(editor)} · ${editor.id === undefined ? "Unsaved draft" : "Unsaved edit"}</strong>
-      ${valid ? null : html`<p role="alert">Choose a valid range in the current snapshot on one side. Omitted diff lines cannot be selected. Changed snapshots cannot be re-anchored automatically.</p>`}
-      <label>Comment (Markdown)<textarea ?disabled=${this.saving} rows="4" .value=${editor.body} @input=${(event: Event) => { this.changeEditor("body", event); }} @keydown=${(event: KeyboardEvent) => {
+    const t = this.text.t;
+    return html`<section class="editor" aria-label=${t("editor")}>
+      <strong>${anchorLabel(editor)} · ${t(editor.id === undefined ? "draft" : "edit")}</strong>
+      ${valid ? null : html`<p role="alert">${t("invalidRange")}</p>`}
+      <label>${t("comment")}<textarea dir="auto" ?disabled=${this.saving} rows="4" .value=${editor.body} @input=${(event: Event) => { this.changeEditor("body", event); }} @keydown=${(event: KeyboardEvent) => {
         if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) { event.preventDefault(); void this.saveEditor(); }
       }}></textarea></label>
-      <details class="range"><summary>Line range · ${editor.start}–${editor.end}</summary>
-        <div class="toolbar"><label>Start line <input ?disabled=${this.saving} type="number" min="1" step="1" .value=${String(editor.start)} @input=${(event: Event) => { this.changeEditor("start", event); }}></label>
-        <label>End line <input ?disabled=${this.saving} type="number" min="1" step="1" .value=${String(editor.end)} @input=${(event: Event) => { this.changeEditor("end", event); }}></label></div>
+      <details class="range"><summary>${t("range")} · ${this.text.number(editor.start)}–${this.text.number(editor.end)}</summary>
+        <div class="toolbar"><label>${t("start")} <input ?disabled=${this.saving} type="number" min="1" step="1" .value=${String(editor.start)} @input=${(event: Event) => { this.changeEditor("start", event); }}></label>
+        <label>${t("end")} <input ?disabled=${this.saving} type="number" min="1" step="1" .value=${String(editor.end)} @input=${(event: Event) => { this.changeEditor("end", event); }}></label></div>
       </details>
-      <div class="toolbar"><button class="ui-button primary" ?disabled=${this.saving || !valid || editor.body.trim() === ""} @click=${() => { void this.saveEditor(); }}>Save comment</button>
-      <button class="ui-button" ?disabled=${this.saving} @click=${() => { this.editor = undefined; this.notice = ""; this.requestUpdate(); }}>Cancel edit</button><span class="hint">Ctrl / ⌘ + Enter to save</span></div>
+      <div class="toolbar"><button class="ui-button primary" ?disabled=${this.saving || !valid || editor.body.trim() === ""} @click=${() => { void this.saveEditor(); }}>${t("save")}</button>
+      <button class="ui-button" ?disabled=${this.saving} @click=${() => { this.editor = undefined; this.notice = ""; this.requestUpdate(); }}>${t("cancel")}</button><span class="hint">${t("shortcut")}</span></div>
     </section>`;
   }
   private renderFiles() {
-    return html`<details class="file-list ui-file-list" open><summary>${this.source === "files" ? this.directory || "Workspace files" : `${sourceLabel(this.source, this.comparison)} files`}</summary>
-      ${this.source === "files" && this.directory !== "" ? html`<button class="ui-button" @click=${() => { this.directory = this.directory.split("/").slice(0, -1).join("/"); void this.loadList(); }}>Parent directory</button>` : null}
+    const t = this.text.t;
+    return html`<details class="file-list ui-file-list" open><summary>${this.source === "files" ? this.directory || t("workspaceFiles") : `${sourceLabel(this.source, this.comparison)} files`}</summary>
+      ${this.source === "files" && this.directory !== "" ? html`<button class="ui-button" @click=${() => { this.directory = this.directory.split("/").slice(0, -1).join("/"); void this.loadList(); }}>${t("parent")}</button>` : null}
       ${this.entries.map((entry) => html`<button class="ui-button ui-file-row" title=${entry.path} aria-current=${entry.path === this.view?.path ? "page" : "false"} ?disabled=${this.listLoading} @click=${() => {
         if (entry.type === "directory") { this.directory = entry.path; void this.loadList(); }
         else { this.closeDialog(); void this.openFile(entry.path); }
       }}><span class="file-label ui-file-label">${entry.type === "directory" ? "📁 " : ""}${entry.name}</span></button>`)}
-      ${!this.listLoading && this.comparing === undefined && this.entries.length === 0 ? html`<p class="hint">No files in this view.</p>` : null}
+      ${!this.listLoading && this.comparing === undefined && this.entries.length === 0 ? html`<p class="hint">${t("noFiles")}</p>` : null}
     </details>`;
   }
   private renderSaved() {
-    return html`<p class="hint">Saved locally · not sent. Only saved comments attach. Send from the conversation.</p>
-      ${this.editor === undefined ? null : html`<p class="hint draft-count">1 unsaved draft · ${anchorLabel(this.editor)}</p>`}
-      ${this.comments.length === 0 ? html`<p class="hint">No comments yet. Select a line number to add one.</p>` : null}
+    const t = this.text.t;
+    return html`<p class="hint">${t("local")}</p>
+      ${this.editor === undefined ? null : html`<p class="hint draft-count">${t("unsaved")} · ${anchorLabel(this.editor)}</p>`}
+      ${this.comments.length === 0 ? html`<p class="hint">${t("noComments")}</p>` : null}
       ${this.comments.map((comment) => html`<article><strong>${anchorLabel(comment)}</strong>
-        ${comment.path === this.view?.path && comment.source === this.view.source && comment.hash !== this.view.hash ? html`<p class="stale">Source changed since this comment was saved. Verify its coordinates before sending.</p>` : null}
-        <div class="markdown">${renderReviewMarkdown(html, comment.body)}</div>
-        <div class="toolbar"><button class="ui-button" ?disabled=${this.saving} @click=${() => { this.closeDialog(); this.editComment(comment); }}>Edit comment</button><button class="ui-button" ?disabled=${this.saving} @click=${() => { void this.removeComment(comment); }}>Remove comment</button></div>
+        ${comment.path === this.view?.path && comment.source === this.view.source && comment.hash !== this.view.hash ? html`<p class="stale">${t("stale")}</p>` : null}
+        <div class="markdown">${this.renderMarkdown(comment.body)}</div>
+        <div class="toolbar"><button class="ui-button" ?disabled=${this.saving} @click=${() => { this.closeDialog(); this.editComment(comment); }}>${t("editComment")}</button><button class="ui-button" ?disabled=${this.saving} @click=${() => { void this.removeComment(comment); }}>${t("removeComment")}</button></div>
       </article>`)}
-      <details class="markdown-export"><summary>Feedback Markdown</summary><textarea aria-label="Feedback Markdown" readonly rows="8" .value=${reviewMarkdown(this.comments)}></textarea></details>`;
+      <details class="markdown-export"><summary>${t("markdown")}</summary><textarea dir="ltr" aria-label=${t("markdown")} readonly rows="8" .value=${reviewMarkdown(this.comments)}></textarea></details>`;
   }
   private renderDialog() {
+    const t = this.text.t;
     return html`<dialog class=${this.dialogKind === "settings" ? "settings" : "sheet"} aria-labelledby="review-dialog-title" @close=${() => { this.dialogKind = undefined; this.requestUpdate(); }}>
-      <div class="dialog-heading"><h2 id="review-dialog-title">${this.dialogKind === "settings" ? "Review settings" : this.dialogKind === "files" ? "Review files" : "Review notes"}</h2><button class="ui-button" aria-label="Close dialog" @click=${() => { this.closeDialog(); }}>✕</button></div>
+      <div class="dialog-heading"><h2 id="review-dialog-title">${t(this.dialogKind === "settings" ? "settings" : this.dialogKind === "files" ? "files" : "notes")}</h2><button class="ui-button" aria-label=${t("close")} @click=${() => { this.closeDialog(); }}>✕</button></div>
       ${this.dialogKind === "settings" ? html`<form @submit=${(event: SubmitEvent) => { event.preventDefault(); this.setPreferences({ ...this.preferences, layout: this.settingsLayout }); this.closeDialog(); }}>
-        <p class="hint">Layout · saved for this browser</p>
-        <label class="layout-option"><input type="radio" name="layout" value="workbench" .checked=${this.settingsLayout === "workbench"} @change=${() => { this.settingsLayout = "workbench"; this.requestUpdate(); }}><span><strong>Workbench</strong><span class="hint">Files, code and notes side by side. On phones, files and notes open as sheets.</span></span></label>
-        <label class="layout-option"><input type="radio" name="layout" value="focus" .checked=${this.settingsLayout === "focus"} @change=${() => { this.settingsLayout = "focus"; this.requestUpdate(); }}><span><strong>Focus</strong><span class="hint">A wide code view with inline feedback. On phones, review one file at a time.</span></span></label>
-        <p class="hint">Switch layouts without losing your current file, line range or draft. This preference applies across workspaces on this browser.</p>
-        <button class="ui-button primary settings-save">Apply layout</button>
+        <p class="hint">${t("layout")}</p>
+        <label class="layout-option"><input type="radio" name="layout" value="workbench" .checked=${this.settingsLayout === "workbench"} @change=${() => { this.settingsLayout = "workbench"; this.requestUpdate(); }}><span><strong>${t("workbench")}</strong><span class="hint">${t("workbenchHelp")}</span></span></label>
+        <label class="layout-option"><input type="radio" name="layout" value="focus" .checked=${this.settingsLayout === "focus"} @change=${() => { this.settingsLayout = "focus"; this.requestUpdate(); }}><span><strong>${t("focus")}</strong><span class="hint">${t("focusHelp")}</span></span></label>
+        <p class="hint">${t("layoutHelp")}</p>
+        <button class="ui-button primary settings-save">${t("apply")}</button>
       </form>` : this.dialogKind === "files" ? this.renderFiles() : this.dialogKind === "notes" ? this.renderSaved() : null}
     </dialog>`;
   }
   override render() {
+    const t = this.text.t;
     const view = this.view;
     const inlineEditor = this.editor !== undefined && this.editor.hash === view?.hash && anchorInSnapshot(this.editor, view);
     const files = this.entries.filter((entry) => entry.type === "file");
     const fileIndex = files.findIndex((entry) => entry.path === view?.path);
-    return html`<section class=${`review-panel ${this.preferences.layout}${this.preferences.wrapCode ? " wrap" : ""}`} aria-label="Code Review">
-      <header class="review-header"><h2>Code review</h2><div class="review-actions">
-        <span>${this.comments.length} saved <span class="draft-count">· ${this.editor === undefined ? "No draft" : "1 unsaved draft"}</span></span>
-        <button class="ui-button primary attach" title="Attach saved comments as a chip; send from the conversation" ?disabled=${this.saving || this.comments.length === 0} @click=${() => { void this.attachReview(); }}>Attach review to composer</button>
-        <button class="ui-button settings-button" @click=${() => { this.openDialog("settings"); }}>Review settings</button>
+    return html`<section class=${`review-panel ${this.preferences.layout}${this.preferences.wrapCode ? " wrap" : ""}`} aria-label=${t("name")} dir=${this.text.direction}>
+      <header class="review-header"><h2>${t("heading")}</h2><div class="review-actions">
+        <span>${t("savedCount", { count: this.comments.length })} <span class="draft-count">· ${t(this.editor === undefined ? "noDraft" : "unsaved")}</span></span>
+        <button class="ui-button primary attach" title=${t("attachHelp")} ?disabled=${this.saving || this.comments.length === 0} @click=${() => { void this.attachReview(); }}>${t("attach")}</button>
+        <button class="ui-button settings-button" @click=${() => { this.openDialog("settings"); }}>${t("settings")}</button>
       </div></header>
-      <div class="source-bar ui-toolbar"><div class="source-tabs ui-toolbar-group" role="group" aria-label="Review source selection">
-        ${([ ["files", "Files"], ["git-unstaged", "Unstaged"], ["git-staged", "Staged"], ["git-compare", "Compare"] ] as const).map(([value, label]) => html`<button class="ui-button" data-source=${value} aria-pressed=${String(this.source === value)} @click=${() => { if (this.source !== value) this.selectSource(value); }}>${label}</button>`)}
-      </div><button class="ui-button" @click=${() => { void this.refresh(); }}>Refresh</button></div>
+      <div class="source-bar ui-toolbar"><div class="source-tabs ui-toolbar-group" role="group" aria-label=${t("sources")}>
+        ${([ ["files", "Files"], ["git-unstaged", "Unstaged"], ["git-staged", "Staged"], ["git-compare", "Compare"] ] as const).map(([value, label]) => html`<button class="ui-button" data-source=${value} aria-pressed=${String(this.source === value)} @click=${() => { if (this.source !== value) this.selectSource(value); }}>${t(label)}</button>`)}
+      </div><button class="ui-button" @click=${() => { void this.refresh(); }}>${t("refresh")}</button></div>
       <div class="source-controls">
-      ${this.source === "files" ? null : html`<label class="toolbar context-control">Diff context
-        <select aria-label="Diff context" .value=${String(this.diffContext)} ?disabled=${this.viewLoading || this.editor !== undefined}
-          title="Save or cancel an unfinished comment before changing context"
+      ${this.source === "files" ? null : html`<label class="toolbar context-control">${t("context")}
+        <select class="ui-select" aria-label=${t("context")} .value=${String(this.diffContext)} ?disabled=${this.viewLoading || this.editor !== undefined}
+          title=${t("contextHelp")}
           @change=${(event: Event) => {
             if (!(event.target instanceof HTMLSelectElement)) return;
             const value = event.target.value;
             void this.changeDiffContext(value);
           }}>
-          <option value="3">3 lines</option><option value="20">20 lines</option><option value="100">100 lines</option><option value="all">Whole file</option>
+          <option value="3">${t("lines", { count: 3 })}</option><option value="20">${t("lines", { count: 20 })}</option><option value="100">${t("lines", { count: 100 })}</option><option value="all">${t("wholeFile")}</option>
         </select>
       </label>`}
-      ${this.source === "files" ? html`<details><summary>Open a file by path</summary><form class="toolbar" @submit=${(event: SubmitEvent) => {
+      ${this.source === "files" ? html`<details><summary>${t("openPath")}</summary><form class="toolbar" @submit=${(event: SubmitEvent) => {
         event.preventDefault(); const form = event.currentTarget;
         if (form instanceof HTMLFormElement) {
           const path = new FormData(form).get("path"); if (typeof path === "string") void this.openFile(path);
         }
-      }}><label>File path <input name="path" placeholder="src/example.ts"></label><button class="ui-button">Open file</button></form></details>` : null}
-      ${this.source !== "git-compare" ? null : html`<form class="toolbar" aria-label="Compare revisions" @submit=${(event: SubmitEvent) => { event.preventDefault(); void this.applyComparison(); }}>
-        <label>Base revision <input name="base" required maxlength="256" .value=${this.baseRef} placeholder="main" @input=${(event: Event) => { if (event.target instanceof HTMLInputElement) this.baseRef = event.target.value; }}></label>
-        <label>Target revision <input name="head" required maxlength="256" .value=${this.headRef} placeholder="HEAD" @input=${(event: Event) => { if (event.target instanceof HTMLInputElement) this.headRef = event.target.value; }}></label>
-        <label>Comparison <select class="ui-select" name="mode" .value=${this.comparisonMode} @change=${(event: Event) => {
+      }}><label>${t("path")} <input dir="ltr" name="path" placeholder="src/example.ts"></label><button class="ui-button">${t("openFile")}</button></form></details>` : null}
+      ${this.source !== "git-compare" ? null : html`<form class="toolbar" aria-label=${t("compareRevisions")} @submit=${(event: SubmitEvent) => { event.preventDefault(); void this.applyComparison(); }}>
+        <label>${t("base")} <input dir="ltr" name="base" required maxlength="256" .value=${this.baseRef} placeholder="main" @input=${(event: Event) => { if (event.target instanceof HTMLInputElement) this.baseRef = event.target.value; }}></label>
+        <label>${t("target")} <input dir="ltr" name="head" required maxlength="256" .value=${this.headRef} placeholder="HEAD" @input=${(event: Event) => { if (event.target instanceof HTMLInputElement) this.headRef = event.target.value; }}></label>
+        <label>${t("comparison")} <select class="ui-select" name="mode" .value=${this.comparisonMode} @change=${(event: Event) => {
           if (event.target instanceof HTMLSelectElement && (event.target.value === "merge-base" || event.target.value === "direct")) this.comparisonMode = event.target.value;
-        }}><option value="merge-base">Since merge base (A...B)</option><option value="direct">Between revisions (A..B)</option></select></label>
-        <button class="ui-button">Compare</button>
-      </form><details class="source-help"><summary>About revision comparisons</summary><p class="hint">Committed work only. Use main → HEAD with merge base for a branch review, or HEAD~3 → HEAD with between revisions for accumulated work. Compare or Refresh resolves revisions again; files use the frozen commits shown in their heading.</p></details>`}
+        }}><option value="merge-base">${t("mergeBase")}</option><option value="direct">${t("direct")}</option></select></label>
+        <button class="ui-button">${t("compare")}</button>
+      </form><details class="source-help"><summary>${t("about")}</summary><p class="hint">${t("compareHelp")}</p></details>`}
       </div>
-      ${this.error === "" ? null : html`<p class="notice" role="alert">${this.error}</p>`}
-      ${this.preferenceError === "" ? null : html`<p class="notice" role="alert">${this.preferenceError}</p>`}
+      ${this.error === "" ? null : html`<p class="notice" role="alert">${t(this.error)}</p>`}
+      ${this.preferenceError === "" ? null : html`<p class="notice" role="alert">${t(this.preferenceError)}</p>`}
       ${Object.values(this.feedbackErrors).every((message) => message === "") ? null : html`
-        ${Object.values(this.feedbackErrors).filter(Boolean).map((message) => html`<p class="notice" role="alert">${message}</p>`)}
-        <button class="ui-button" @click=${() => { this.reportFeedbackError("", "acceptance"); this.reportFeedbackError("", "action"); this.reportFeedbackError("", "read"); }}>Dismiss feedback warning</button>`}
-      <p class="notice" role="status" aria-live="polite">${this.listLoading || this.viewLoading || this.comparing !== undefined ? "Loading…" : this.notice}</p>
-      <div class="review-workspace"><nav class="file-nav" aria-label="Review files">${this.renderFiles()}</nav><main class="viewer">
-      <div class="view-tools"><button class="ui-button file-switch" @click=${() => { this.openDialog("files"); }} title=${view?.path ?? "Review files"}>${this.preferences.layout === "focus" ? view?.path.split("/").pop() ?? "Choose file" : `Files (${String(this.entries.length)})`} ▾</button>
-        <button class="ui-button mobile-notes" @click=${() => { this.openDialog("notes"); }}>Notes (${this.comments.length})</button>
-        <button class="ui-button file-step" aria-label="Previous file" ?disabled=${this.listLoading || fileIndex <= 0} @click=${() => { this.stepFile(-1); }}>←</button>
-        <button class="ui-button file-step" aria-label="Next file" ?disabled=${this.listLoading || fileIndex >= files.length - 1} @click=${() => { this.stepFile(1); }}>→</button>
-        <label class="wrap-control"><input type="checkbox" .checked=${this.preferences.wrapCode} @change=${(event: Event) => { if (event.target instanceof HTMLInputElement) this.setPreferences({ ...this.preferences, wrapCode: event.target.checked }); }}>Wrap code</label>
+        ${Object.values(this.feedbackErrors).filter(Boolean).map((message) => html`<p class="notice" role="alert">${t(message)}</p>`)}
+        <button class="ui-button" @click=${() => { this.reportFeedbackError("", "acceptance"); this.reportFeedbackError("", "action"); this.reportFeedbackError("", "read"); }}>${t("dismiss")}</button>`}
+      <p class="notice" role="status" aria-live="polite">${this.listLoading || this.viewLoading || this.comparing !== undefined ? t("loading") : t(this.notice)}</p>
+      <div class="review-workspace"><nav class="file-nav" aria-label=${t("files")}>${this.renderFiles()}</nav><main class="viewer">
+      <div class="view-tools"><button class="ui-button file-switch" @click=${() => { this.openDialog("files"); }} title=${view?.path ?? t("files")}>${this.preferences.layout === "focus" ? view?.path.split("/").pop() ?? t("choose") : t("filesCount", { count: this.entries.length })} ▾</button>
+        <button class="ui-button mobile-notes" @click=${() => { this.openDialog("notes"); }}>${t("notesCount", { count: this.comments.length })}</button>
+        <button class="ui-button file-step" aria-label=${t("previous")} ?disabled=${this.listLoading || fileIndex <= 0} @click=${() => { this.stepFile(-1); }}>${this.text.direction === "rtl" ? "→" : "←"}</button>
+        <button class="ui-button file-step" aria-label=${t("next")} ?disabled=${this.listLoading || fileIndex >= files.length - 1} @click=${() => { this.stepFile(1); }}>${this.text.direction === "rtl" ? "←" : "→"}</button>
+        <label class="wrap-control"><input type="checkbox" .checked=${this.preferences.wrapCode} @change=${(event: Event) => { if (event.target instanceof HTMLInputElement) this.setPreferences({ ...this.preferences, wrapCode: event.target.checked }); }}>${t("wrap")}</label>
       </div>
-      ${view === undefined ? html`<div class="empty-state"><h3>${this.viewLoading ? "Opening file…" : "Choose a file to start reviewing"}</h3><p>Select a file from the list or open a workspace-relative path above.</p></div>` : html`<div class="file-heading"><h3>${view.path}</h3><span class="hint">${sourceLabel(view.source, view.comparison)}</span></div>
-        <div class="code" aria-label="Review source" aria-busy=${String(this.viewLoading)}>${view.rows.map((row) => {
+      ${view === undefined ? html`<div class="empty-state"><h3>${t(this.viewLoading ? "opening" : "chooseStart")}</h3><p>${t("chooseHelp")}</p></div>` : html`<div class="file-heading"><h3>${view.path}</h3><span class="hint">${t(sourceLabel(view.source, view.comparison))}</span></div>
+        <div class="code" dir="ltr" aria-label=${t("source")} aria-busy=${String(this.viewLoading)}>${view.rows.map((row) => {
           const anchor = row.line === undefined || row.side === undefined ? undefined : { path: view.path, source: view.source, side: row.side, start: row.line, end: row.line };
           const selected = anchor !== undefined && this.editor?.path === view.path && this.editor.source === view.source && this.editor.hash === view.hash
             && this.editor.side === row.side && anchor.start >= this.editor.start && anchor.start <= this.editor.end;
           const comments = anchor === undefined ? [] : this.comments.filter((comment) => comment.path === view.path && comment.source === view.source && comment.hash === view.hash && comment.side === row.side && comment.start === row.line);
           return html`<div class=${`row ${row.kind}${selected ? " selected" : ""}`}>
-            ${anchor === undefined ? html`<span class="line"></span>` : html`<button class="line" aria-label=${`${row.side === "old" ? "Deleted" : "Current"} line ${String(row.line)}`} aria-pressed=${String(selected)} ?disabled=${this.viewLoading} @click=${(event: MouseEvent) => { this.selectLine(row, event.shiftKey); }}>${row.line}</button>`}
+            ${anchor === undefined ? html`<span class="line"></span>` : html`<button class="line" aria-label=${t(row.side === "old" ? "deletedLine" : "currentLine", { line: row.line ?? 0 })} aria-pressed=${String(selected)} ?disabled=${this.viewLoading} @click=${(event: MouseEvent) => { this.selectLine(row, event.shiftKey); }}>${row.line}</button>`}
             <span class="sign" aria-hidden="true">${row.kind === "add" ? "+" : row.kind === "remove" ? "−" : ""}</span><code>${(isGitSource(view.source) && row.kind !== "meta" ? row.text.slice(1) : row.text) || " "}</code>
-            ${comments.length === 0 ? null : html`<button class="comment-marker" aria-label=${`View ${String(comments.length)} saved comments at line ${String(row.line)}`} @click=${() => { this.openDialog("notes"); }}>${comments.length}</button>`}
-          </div>${inlineEditor && this.editor?.side === row.side && this.editor?.start === row.line ? this.renderEditor() : null}${comments.map((comment) => html`<div class="inline-comment">${renderReviewMarkdown(html, comment.body)}<div class="toolbar"><button class="ui-button" ?disabled=${this.saving} @click=${() => { this.editComment(comment); }}>Edit comment</button></div></div>`)}`;
-        })}</div>${view.rows.length === 0 ? html`<p class="notice">No text lines to review.</p>` : null}`}
+            ${comments.length === 0 ? null : html`<button class="comment-marker" aria-label=${t("viewComments", { count: comments.length, line: row.line ?? 0 })} @click=${() => { this.openDialog("notes"); }}>${comments.length}</button>`}
+          </div>${inlineEditor && this.editor?.side === row.side && this.editor?.start === row.line ? this.renderEditor() : null}${comments.map((comment) => html`<div class="inline-comment">${this.renderMarkdown(comment.body)}<div class="toolbar"><button class="ui-button" ?disabled=${this.saving} @click=${() => { this.editComment(comment); }}>${t("editComment")}</button></div></div>`)}`;
+        })}</div>${view.rows.length === 0 ? html`<p class="notice">${t("noLines")}</p>` : null}`}
       ${inlineEditor ? null : this.renderEditor()}
-      <div class="hintbar"><span class="desktop-hint">Click a line number to comment · Shift-click to extend a range</span><span class="phone-hint">Tap a line number to comment · Adjust range in the editor</span></div>
-      </main><aside class="saved-review" aria-label="Saved review"><details ?open=${this.preferences.layout === "workbench"}><summary>Saved comments (${this.comments.length})</summary>${this.renderSaved()}</details></aside></div>
+      <div class="hintbar"><span class="desktop-hint">${t("desktopHint")}</span><span class="phone-hint">${t("phoneHint")}</span></div>
+      </main><aside class="saved-review" aria-label=${t("savedReview")}><details ?open=${this.preferences.layout === "workbench"}><summary>${t("savedComments", { count: this.comments.length })}</summary>${this.renderSaved()}</details></aside></div>
       ${this.renderDialog()}
     </section>`;
   }

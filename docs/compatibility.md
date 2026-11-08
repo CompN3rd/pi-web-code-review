@@ -1,44 +1,46 @@
 # Release compatibility and validation
 
-## 0.3.0 target
+## 0.4.0 target
 
-Checked published **`@jmfederico/pi-web@1.202610.6`**, including its packaged `docs/plugins.md` and public browser/server declarations. The supported host minimum is now **1.202610.6**. The lockfile records the concrete development dependency. Compatibility with future releases is not implied by these checks.
+Checked **`@jmfederico/pi-web@1.202611.1`** and PI WEB source checkout **`98316bd8`**, including recent release history, plugin documentation, public declarations and relevant lifecycle source. The supported host minimum is **1.202611.1** because comment previews require `pi-web/markdown-rendering@1`. The development dependency and lockfile pin that minimum. The Review UI workflow checks both the pinned minimum and npm's `latest` host; at assessment time both resolve to 1.202611.1. Future releases are tested by CI, not assumed compatible.
 
 ## Integration
 
-- Browser entrypoint migrated from API **v4 to v5**.
-- Declares the public **`pi-web/stylesheet-integration` v1** capability, resolves it in `start`, and installs one Lit controller per panel with `{ sharedUi: true }`. The host owns stylesheet adoption and cleanup on disconnect/reconnect. Missing or malformed capability values fail explicitly.
-- Uses shared `ui-button`, `ui-select`, `ui-toolbar` and `ui-file-row` patterns with component-owned responsive CSS and inherited `--pi-*` colour/font tokens. No private host imports, global CSS patches or stylesheet-text capability are used. Styling remains experimental upstream and must be rechecked on upgrades.
-- Server entry remains API **v3**, which `1.202610.6` still supports (with an upstream deprecation diagnostic). Its workspace-scoped Git operations remain read-only; diff requests now accept validated context sizes or whole-file context. There is no need to accept new machine/project scopes.
-- Composer-chip ownership, acceptance callbacks, storage transactions, comparison endpoints, plugin ID and comment schema are unchanged. There is no comment-data migration for 0.3.0.
-- Layout/wrapping preferences use a separate browser-local key, `pi-web-code-review:preferences:v1`. Corrupt or unavailable preferences fall back safely. Write failures report that the choice applies to the current panel only; they do not block comment storage.
-- UI controls are implemented by this plugin. Shared styles do not supply event handling, selection or ARIA semantics. Native modal dialogs supply modal background exclusion and Escape handling.
+- Browser and server entries use **API v5**. The server rejects machine/project scopes before executing Git and continues to use host-resolved workspace paths, bounded argv-based execution and request cancellation. Its operations remain read-only.
+- Requires public **stylesheet-integration v1** and **markdown-rendering v1** capabilities, resolved in `start`. One Lit stylesheet controller per panel opts into shared UI and releases/reconnects through component lifecycle.
+- Markdown parsing, syntax extensions, sanitization and code-fence previews belong to the host. The plugin supplies the actual machine and unchanged comment text; it no longer bundles Marked or a private renderer. Document policy permits safe external links including `mailto:`, omits images, escapes raw HTML and does not navigate workspace-relative links. This is a preview-policy change, not a saved-data or exported-feedback migration.
+- Uses shared `ui-button`, `ui-select`, `ui-toolbar` and `ui-file-row` patterns, inherited `--pi-*` tokens and component-scoped CSS. File rows stay compact for every pointer type; larger source/editor controls follow container width, not coarse-pointer detection. Shared styling is experimental upstream.
+- Registers English source messages under **`plugin:code-review:review`**. Translation packs can target the stable keys in `src/browser/localization.ts`. No translations are bundled. Host localization controllers update mounted panels while preserving draft DOM/state and release observers on disconnect. Counts use host number formatting, RTL controls follow interface direction, and source code remains LTR. Staged chip labels capture the language at attachment time; reattaching uses the current language. Coordinate/provenance labels and backend diagnostics remain verbatim.
+- Composer-chip ownership, acceptance callbacks, storage transactions, comparison endpoints, plugin ID and comment schema are unchanged. No comment-data migration is required.
+- No private host imports, custom network endpoints, hard-coded application URLs, core config readers or deployment environment dependencies were introduced. Generic host settings remain unused; layout/wrapping preferences remain browser-local.
 
 ## Automated results
 
 | Check | Result |
 | --- | --- |
 | Typecheck and typed ESLint | Passed |
-| Unit/DOM/real-Git tests | Passed: 7 files, 109 tests |
+| Unit/DOM/real-Git tests | Passed: 8 files, 114 tests |
 | Browser/server build | Passed |
 | Unpacked artifact smoke | Passed |
-| Actual `npm pack` and extracted-package smoke | Passed |
+| Packed/extracted artifact smoke | Passed |
 | Production-bundle Chromium acceptance | Passed |
 | Runtime dependency audit (`--omit=dev`) | 0 known vulnerabilities |
-| Full development dependency audit | 5 advisories: 3 moderate, 2 high |
+| Full lockfile dependency audit | 14 advisories: 12 moderate, 2 high |
 
-Browser checks exercise dark/light palettes at desktop width; 360/390/430px viewports with both layouts and wrapping on/off; absence of page-level horizontal overflow; draft retention through layout changes; preference persistence (DOM tests); file/notes/settings dialogs; keyboard exclusion of inert background controls; numeric range editing; mocked chip attachment without clearing the draft; stale-draft save prevention after source changes; and stylesheet-controller connection/disconnection. The browser harness consumes the built `dist/browser/index.js` artifact, not the visual prototype.
+The advisory-bearing dependency tree is development-only and is not shipped as runtime dependencies. Remaining advisories include lint tooling, happy-dom, Undici and host/Pi development dependencies; this release does not claim a clean development audit. No force downgrade or unrelated dependency migration was used to suppress the report.
 
-The artifact harness uses mocked host contexts and DOM/IndexedDB adapters. The Chromium harness uses native browser storage and the production plugin with a sample backend and a mock stylesheet capability; it does not reproduce the running host's shared CSS bundle. Historical layout screenshots under `docs/screenshots/0.2.0/` and expanded-diff captures under `docs/screenshots/0.3.0/` document those limits. Current automated screenshots are written to `artifacts/review-ui/`. New checks cover desktop/phone navigation scroll restoration, frozen comparison retention, expanded context and saved-comment fingerprint stability.
+The tests cover non-workspace backend rejection, actual Git/index safety, captured chip ownership, durable storage, shared Markdown request wiring, live translated controls/direction, retained drafts and localization observer cleanup. Chromium checks cover dark/light desktop layouts, 360/390/430px viewports, wrapping, dialogs, keyboard modality, range editing, draft retention, navigation scroll restoration, frozen comparisons, expanded context and mocked attachment. Dark/light desktop and phone screenshots were inspected.
+
+The artifact harness supplies mocked host contexts and DOM/IndexedDB adapters. Chromium uses native browser storage and the production plugin with sample backend, stylesheet and Markdown adapters. It does **not** reproduce the running host's shared CSS, Markdown parser/extensions or real send admission. Current screenshots are written to ignored `artifacts/review-ui/`; older committed screenshots remain historical evidence.
 
 ## Follow-up acceptance
 
-- Live-host registration and shared stylesheet/theme adoption, including theme changes and narrow desktop panels.
+- Live-host registration, theme/shared stylesheet adoption and shared Markdown extensions, including theme/language changes in narrow panels.
 - Real iOS/Android keyboards, viewport changes, touch selection and assistive technology.
-- Successful/failed/chips-only sends, steer/follow-up, in-flight replacement, two-tab acknowledgements, real storage failures and remote-machine scoping. The automated ownership/storage regressions pass, but do not establish live end-to-end acceptance.
+- Successful/failed/chips-only sends, steer/follow-up, in-flight replacement, two-tab acknowledgements, real storage failures and remote-machine scoping.
 
-See the [composer checklist](composer-design.md#release-gate). These live checks remain follow-up work under the existing publication policy. No live plugin installation, daemon restart or host modification was performed to produce this release.
+These live checks remain follow-up work under the existing [publication policy](composer-design.md#release-gate). No live plugin installation, host modification or daemon restart was performed. Updating this server-backed package requires a separately approved safe restart of the target daemon and browser reload.
 
 ## Earlier releases
 
-Versions 0.1.1 and 0.1.2 were checked against PI WEB `1.202610.3`, browser API v4 and server API v3. The 0.1.2 inline-editor redesign passed 84 tests. Historical [before](screenshots/review-before.png) and [after](screenshots/review-after.png) captures are standalone previews, not live-host screenshots.
+Version 0.3.0 targeted PI WEB 1.202610.6 with browser API v5, server API v3 and a private Markdown renderer; its 109 tests and standalone browser checks passed. Versions 0.1.1 and 0.1.2 targeted PI WEB 1.202610.3 and browser API v4/server API v3. Historical [before](screenshots/review-before.png) and [after](screenshots/review-after.png) captures are standalone previews, not live-host screenshots.

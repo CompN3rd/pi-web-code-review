@@ -19,6 +19,7 @@ export class ReviewChips {
   constructor(
     private readonly store: ReviewStore,
     private readonly notify: (workspace: string, message: string, error?: unknown, kind?: "action" | "acceptance") => void,
+    private readonly chipLabel: (count: number) => string = (count) => `Review (${String(count)})`,
   ) {}
 
   async attach(context: WorkspacePanelContext, isCurrent: () => boolean = () => true): Promise<void> {
@@ -29,7 +30,7 @@ export class ReviewChips {
       throw new Error("Select a ready, unarchived conversation in this workspace before attaching review feedback");
     }
     if (prompt.setChip === undefined || prompt.removeChip === undefined) {
-      throw new Error("Code Review requires the PI WEB release containing main's composer-chip API");
+      throw new Error("Code Review requires PI WEB >=1.202611.1 with composer-chip support");
     }
     const workspace = workspaceKey(context);
     const target = JSON.stringify([workspace, session.id]);
@@ -58,7 +59,7 @@ export class ReviewChips {
     };
     const chip: PluginPromptChip = {
       id: attachment.id,
-      label: `Review (${String(comments.length)})`,
+      label: this.chipLabel(comments.length),
       text: reviewMarkdown(comments),
       onRemove: (reason) => this.settle(attachment, reason),
     };

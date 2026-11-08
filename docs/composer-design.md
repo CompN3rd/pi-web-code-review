@@ -2,13 +2,11 @@
 
 ## Target and status
 
-Target the public API on `jmfederico/pi-web` main at `830dc179`, including composer chips introduced in `02d24ec6`. The source imports `PluginPromptChip` directly from `@jmfederico/pi-web/plugin-api`; it does not recreate the missing API through a local shim or access private host code.
+Version `0.4.0` targets published PI WEB `1.202611.1` and the public composer-chip contract. The source imports `PluginPromptChip` from `@jmfederico/pi-web/plugin-api`; no local shim or private host code is used. The newer minimum supports shared Markdown previews and does not change chip ownership or exported feedback.
 
-The development dependency accepts PI WEB `>=1.202610.6`; compatibility was checked against published `1.202610.6`. Composer chips shipped in `1.202610.2`; the `1.202610.3` public declarations match this design. No speculative version, Git dependency, or local shim is used. Typechecking, all 99 tests, builds, and unpacked/packed artifact smoke checks pass. Full automated verification passes. See [compatibility results](compatibility.md).
+See [compatibility results](compatibility.md) for automated verification and current limitations. Publication remains enabled with live-host checks tracked as follow-up work, not publication gates. Standalone checks do not establish end-to-end send admission in a running host.
 
-The `0.2.0` release is enabled for publication. Live-host checks remain follow-up work rather than publication gates. Live-host runtime testing and installation are still deferred; the checks above validate declarations and standalone artifacts, not end-to-end send admission in a running host.
-
-Reference: [upstream composer documentation](https://github.com/jmfederico/pi-web/blob/830dc179/docs/plugins.md#attach-text-context-to-a-message).
+Reference: [upstream composer documentation](https://github.com/jmfederico/pi-web/blob/98316bd8/docs/plugins.md#attach-text-context-to-a-message).
 
 ## Ownership
 
@@ -43,12 +41,12 @@ Acceptance means prompt admission by the server, not that the assistant complete
 
 ## Release gate
 
-Current progress against published PI WEB `1.202610.3`:
+Current release procedure:
 
-1. Confirm its public declarations include `PluginPromptChip` and the documented `setChip`/`removeChip` lifecycle. Declare the supported minimum as `>=1.202610.6` and retain a concrete resolved version in the lockfile.
-2. Re-read the published contract and reconcile any differences from the recorded main revision. Do not assume main's design is frozen.
-3. Run `npm run verify` at the package root, followed by an actual packed-package smoke check. All 99 unit/DOM cases have passed, as have unpacked and packed artifact smoke checks. All 38 lint findings have been resolved and full `verify` now passes. The dev-only `fake-indexeddb` factory exercises the actual adapter on two connections, transaction aborts, migration precedence/empty markers, and open retry/late-success cleanup. Dependencies were installed with `--ignore-scripts`; no host installation or daemon restart was performed.
+1. Confirm the supported host's public declarations include `PluginPromptChip` and the documented `setChip`/`removeChip` lifecycle. Keep the supported minimum (`>=1.202611.1`) concretely pinned in the development dependency and lockfile.
+2. Re-read published contracts and recent release history; do not assume main's design is frozen. CI checks the minimum and latest published host.
+3. Run `npm run verify`, `npm run check:browser`, inspect screenshots, then smoke-test the actual extracted package. The dev-only `fake-indexeddb` factory exercises the adapter on two connections, transaction aborts, migration and open retry/cleanup. Keep verification and audit limitations in [compatibility results](compatibility.md).
 4. In a separate test installation, exercise successful and failed sends, chips-only messages, steer/follow-up, selection changes, repeat attachment during an in-flight send, local edits/deletes, simultaneous two-tab saves/acknowledgements, failed/blocked/corrupt migration, retained legacy backups, persistent storage/acknowledgement warnings across remounts, async navigation/disposal, LAN HTTP without Web Locks, BroadcastChannel failure, Git with `diff.submodule=diff`, reload/restaging, disabled-plugin cleanup, and remote-machine scoping. Confirm the server-accepted callback clears only the correct saved feedback. Do not restart the developer's active session daemon as part of this check.
-5. Publication is enabled for version `0.2.0` as `@compn3rd/pi-web-code-review`, with PI WEB `>=1.202610.6` supported. Keep outstanding validation documented and address discovered defects in patch releases.
+5. Follow [staged publishing](releasing.md) for `@compn3rd/pi-web-code-review`. Keep outstanding live-host validation documented and address discovered defects in patch releases. Never bypass GitHub environment approval or npm maintainer 2FA.
 
 There is no scheduled release watcher or automatic installation/restart associated with this gate.
