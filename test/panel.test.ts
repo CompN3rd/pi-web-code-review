@@ -113,14 +113,14 @@ describe("standalone Review panel", () => {
     const { panel, host, contribution, ctx } = await mount(); await open(panel);
     required(panel.shadowRoot?.querySelector<HTMLButtonElement>('[aria-label="Current line 1"]')).click();
     await panel.updateComplete; await editBody(panel, "Keep this draft");
-    const code = required(panel.shadowRoot?.querySelector(".code"));
-    code.scrollTop = 42; code.scrollLeft = 12; code.dispatchEvent(new Event("scroll"));
+    const viewer = required(panel.shadowRoot?.querySelector(".viewer-content"));
+    viewer.scrollTop = 42; viewer.scrollLeft = 12; viewer.dispatchEvent(new Event("scroll"));
     render(null, host);
-    code.scrollTop = 0; code.scrollLeft = 0;
+    viewer.scrollTop = 0; viewer.scrollLeft = 0;
     render(contribution.render(ctx), host); await panel.updateComplete;
     expect(panel.shadowRoot?.querySelector(".file-heading h3")?.textContent).toBe("a.ts");
     expect(panel.shadowRoot?.querySelector<HTMLTextAreaElement>(".editor textarea")?.value).toBe("Keep this draft");
-    expect(code.scrollTop).toBe(42); expect(code.scrollLeft).toBe(12);
+    expect(viewer.scrollTop).toBe(42); expect(viewer.scrollLeft).toBe(12);
   });
 
   it("requires v5 stylesheet integration and installs shared styles once per panel", async () => {
@@ -139,14 +139,15 @@ describe("standalone Review panel", () => {
     required(panel.shadowRoot?.querySelector<HTMLButtonElement>('[aria-label="Current line 3"]')).dispatchEvent(new MouseEvent("click", { shiftKey: true }));
     await panel.updateComplete; await editBody(panel, "Keep draft and range");
     const editor = required(panel.shadowRoot?.querySelector<HTMLTextAreaElement>(".editor textarea"));
-    const code = required(panel.shadowRoot?.querySelector(".code")); code.scrollTop = 30;
+    const code = required(panel.shadowRoot?.querySelector(".code"));
+    const viewer = required(panel.shadowRoot?.querySelector(".viewer-content")); viewer.scrollTop = 30;
     await setLayout(panel, "focus");
     expect(panel.shadowRoot?.querySelector(".review-panel.focus")).not.toBeNull();
     expect(panel.shadowRoot?.querySelector(".editor textarea")).toBe(editor);
     expect(editor.value).toBe("Keep draft and range");
     expect(panel.shadowRoot?.querySelector(".editor strong")?.textContent).toContain("a.ts:1-3");
     expect(panel.shadowRoot?.querySelector(".code")).toBe(code);
-    expect(code.scrollTop).toBe(30);
+    expect(viewer.scrollTop).toBe(30);
     expect(panel.shadowRoot?.querySelector(".file-heading h3")?.textContent).toBe("a.ts");
     expect(panel.shadowRoot?.querySelector("dialog")?.open).toBe(false);
     expect(JSON.parse(localStorage.getItem(preferencesKey) ?? "null")).toEqual({ layout: "focus", wrapCode: true });
@@ -191,7 +192,7 @@ describe("standalone Review panel", () => {
     required(panel.shadowRoot?.querySelector<HTMLButtonElement>('[aria-label="Current line 1"]')).click(); await panel.updateComplete;
     await editBody(panel, "Saved note"); button(panel, "Save comment").click();
     await vi.waitFor(() => { expect(panel.shadowRoot?.querySelector("article")).not.toBeNull(); });
-    required(panel.shadowRoot?.querySelector<HTMLButtonElement>(".mobile-notes")).click(); await panel.updateComplete;
+    required(panel.shadowRoot?.querySelector<HTMLButtonElement>(".notes-switch")).click(); await panel.updateComplete;
     const dialog = required(panel.shadowRoot?.querySelector("dialog")); expect(dialog.open).toBe(true);
     expect(dialog.textContent).toContain("Saved note");
     required([...dialog.querySelectorAll("button")].find(item => item.textContent.trim() === "Edit comment")).click();

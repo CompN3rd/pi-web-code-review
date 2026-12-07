@@ -1,6 +1,6 @@
 # Code Review workflow
 
-Version **0.4.0** requires **PI WEB >=1.202611.1**. Automated tests, builds, artifact smoke checks and production-bundle Chromium checks passed against `1.202611.1`; live-host testing remains outstanding. See [compatibility results](compatibility.md) for the validation limits.
+Version **0.4.1** requires **PI WEB >=1.202611.1**. Automated tests, builds, artifact smoke checks and production-bundle Chromium checks passed against `1.202611.1`; live-host testing remains outstanding. See [compatibility results](compatibility.md) for the validation limits.
 
 Saved-comment previews use PI WEB's shared Markdown renderer, including enabled syntax extensions. The host escapes raw HTML, omits images, and permits safe external links; workspace-relative links remain text. Exported feedback and composer text stay unchanged. The interface supports host localization catalogs with English fallback; no translated language pack is bundled. Language changes preserve your current file, range and draft. File contents, coordinate/provenance labels, exported feedback and backend diagnostics remain verbatim.
 
@@ -52,19 +52,21 @@ Saved comments are local to this browser origin, keyed by machine, project, and 
 
 ### Returning to Review and expanding context
 
-Switching from Review to chat and back in the same workspace retains the selected file, frozen comparison, draft, context setting, and code/document scroll position. Returning does not re-resolve comparison refs; use **Refresh** to read current content. This navigation state is in memory, not persisted across browser reloads, plugin reloads, or workspace switches.
+Switching from Review to chat and back in the same workspace retains the selected file, frozen comparison, draft, context setting, and scroll position. Returning does not re-resolve comparison refs; use **Refresh** to read current content. This navigation state is in memory, not persisted across browser reloads, plugin reloads, or workspace switches.
 
 Git views offer **Diff context**: **3 lines**, **20 lines**, **100 lines**, or **Whole file**. Whole file includes unchanged surrounding lines with additions/deletions still highlighted, using the correct staged, unstaged, or frozen comparison endpoints—not the working file as a substitute. Existing size limits still apply; binary files cannot be expanded. Unchanged files have no Git diff to expand. Save or cancel the current draft before changing context. Display context alone does not mark saved comments stale. If a saved comment lies outside the current context, expand again before editing it.
 
 For the automated and visual review workflow, see [UI testing](ui-testing.md).
 
-### Layout and phone controls
+### Layout and compact controls
 
 Choose **Review settings** in the panel header. **Workbench** shows files, code and saved notes in columns on wide panels (notes move below at intermediate widths). **Focus** hides the persistent file list, keeps feedback inline and collapses the saved-review summary. Switching layouts preserves the current file, range, draft and code-view DOM; normal responsive reflow can adjust scroll geometry.
 
-On panels at most 640px wide, use **Files** (Workbench) or the current filename (Focus) to open a file sheet. **Notes** opens all saved feedback. Choose a file to close the sheet; opening a directory keeps it open for browsing. Close sheets with the close button or Escape. Desktop previous/next controls navigate the current file list.
+When there’s room, scrolling over the diff moves only the viewer. The header, file controls, and filename stay visible, and long file and notes lists scroll in their own areas.
 
-**Wrap code** is enabled by default. Turning it off scrolls long source lines inside the code viewer; comments and the draft remain constrained to the viewer width. Wrapping does not change original line coordinates. Layout and wrapping choices are stored per browser origin, shared across workspaces on subsequent panel creation; existing tabs do not live-sync these preferences. A failed settings write is reported without affecting saved comments.
+If the panel is at most 640px wide or there isn’t enough room left for the diff, the host scrolls the review as a whole. Use **Files** (Workbench) or the current filename (Focus) to open the file sheet, and **Notes** to open saved feedback. Choosing a file closes the sheet; opening a directory keeps it open. Close either sheet with the close button or Escape. In the roomier layout, the previous/next buttons navigate the current file list.
+
+**Wrap code** is enabled by default. Turning it off lets you scroll long source lines horizontally inside the code viewer; comments and the draft remain constrained to the viewer width. Wrapping does not change original line coordinates. Layout and wrapping choices are stored per browser origin, shared across workspaces on subsequent panel creation; existing tabs do not live-sync these preferences. A failed settings write is reported without affecting saved comments.
 
 Settings are in the Review panel, not the host-wide settings screen. Unsaved drafts still need to be saved before reloading or switching workspaces. Neither applying settings nor attaching a review sends a message.
 

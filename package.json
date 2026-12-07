@@ -1,6 +1,6 @@
 {
   "name": "@compn3rd/pi-web-code-review",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publishConfig": {
     "access": "public"
   },

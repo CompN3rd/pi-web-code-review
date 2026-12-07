@@ -4,7 +4,7 @@ A standalone Review tab for workspace files, staged/unstaged Git changes, and ac
 
 ## Requirements and installation
 
-Version **0.4.0** requires **PI WEB >=1.202611.1**, Node.js **>=22.19.0**, and Git for staged/unstaged and revision-comparison review. Checked against PI WEB `1.202611.1`; CI also checks the latest published host.
+Version **0.4.1** requires **PI WEB >=1.202611.1**, Node.js **>=22.19.0**, and Git for staged/unstaged and revision-comparison review. Checked against PI WEB `1.202611.1`; CI also checks the latest published host.
 
 Install `npm:@compn3rd/pi-web-code-review` through **Settings → Pi packages** on the target machine, then enable **Code Review** in **Settings → PI WEB plugins**. For local builds and manual installation, see the [usage guide](docs/usage.md).
 
@@ -14,7 +14,7 @@ This package includes a server plugin: restart the target session daemon when sa
 
 Open **Review settings** in the panel header to choose:
 
-- **Workbench** — persistent file navigation, code viewer, and saved-feedback rail on wide panels. On phones, files and notes open in sheets.
+- **Workbench** — persistent file navigation, code viewer, and saved-feedback rail on wide panels. In narrow or short panels, files and notes open in sheets.
 - **Focus** — a wide code view with inline feedback, a file switcher, and a collapsible saved-review summary.
 
 The layout and **Wrap code** preference are saved for this browser, across workspaces. Switching layouts preserves the current file, line range, and unsaved draft. Unsaved drafts are not persisted across browser reloads or workspace changes.

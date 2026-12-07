@@ -1,10 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.4.1
+
+### Changed
+
+- Fit the desktop diff to the space left in the Review panel, without a second, outer vertical scrollbar. Narrow or height-constrained panels scroll as a whole and offer Files and Notes sheets. Keep the visible line when switching scroll areas.
+- Keep horizontal scrolling accessible when code wrapping is off, and bring the new file heading or focused comment editor into view in short panels.
 
 ### Delivery
 
-- Publish future npm releases directly through the owner-authorized OIDC trusted publisher after GitHub `npm` environment approval. Keep the isolated verified-tarball job and provenance; remove the separate npm stage/2FA approval step.
+- Publish npm releases directly through the owner-authorized OIDC trusted publisher after GitHub `npm` environment approval. Keep the isolated verified-tarball job and provenance; remove the separate npm stage/2FA approval step.
+
+### Validation
+
+- All 114 tests, build, unpacked and packed artifact checks, and Chromium checks pass. Browser coverage includes near-fit overflow, short and narrow slots, and scroll restoration after resize and remount. Live-host validation remains a follow-up.
 
 ## 0.4.0
 

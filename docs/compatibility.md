@@ -1,5 +1,9 @@
 # Release compatibility and validation
 
+## 0.4.1 patch
+
+This patch changes Review scrolling and leaves the PI WEB minimum, plugin APIs, dependency versions, and saved-comment format unchanged. All 114 tests, build, unpacked and extracted package smoke checks, and Chromium checks passed. Browser coverage now includes near-fit overflow, short and narrow slots, and scroll restoration after resize and remount. The contract assessment and dependency audit below are from 0.4.0; live-host checks remain open.
+
 ## 0.4.0 target
 
 Checked **`@jmfederico/pi-web@1.202611.1`** and PI WEB source checkout **`98316bd8`**, including recent release history, plugin documentation, public declarations and relevant lifecycle source. The supported host minimum is **1.202611.1** because comment previews require `pi-web/markdown-rendering@1`. The development dependency and lockfile pin that minimum. The Review UI workflow checks both the pinned minimum and npm's `latest` host; at assessment time both resolve to 1.202611.1. Future releases are tested by CI, not assumed compatible.

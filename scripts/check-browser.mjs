@@ -18,16 +18,104 @@ try {
   await page.waitForFunction(() => window.fixture?.panel?.shadowRoot);
   await page.locator('[data-source="git-unstaged"]').click();
   await page.locator('.file-nav button[title="src/browser/chips.ts"]').click();
+  const slot = page.locator('.panel-content');
+  const viewer = page.locator('.viewer-content');
+  const code = page.locator('.code');
+  const readY = locator => locator.evaluate(el => el.scrollTop);
+  const scrollRange = locator => locator.evaluate(el => el.scrollHeight - el.clientHeight);
+  const wheelOverDiff = async (scroller, dx, dy) => {
+    const { x, y, width, height } = await scroller.boundingBox();
+    const diff = await code.boundingBox();
+    const top = Math.max(y, diff.y), bottom = Math.min(y + height, diff.y + diff.height);
+    assert.ok(bottom > top, 'The diff must be visible where we wheel');
+    await page.mouse.move(x + width / 2, (top + bottom) / 2);
+    await page.mouse.wheel(dx, dy);
+  };
+  const settleScroll = () => slot.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const firstChangedHunk = page.getByRole('button', { name: 'Current line 84', exact: true });
+  await firstChangedHunk.waitFor();
+  const hint = await page.locator('.hintbar').boundingBox();
+  const nearFit = Math.round(hint.y + hint.height) - 5;
+  await page.setViewportSize({ width: 1440, height: nearFit });
+  assert.ok(await scrollRange(viewer) >= 3 && await scrollRange(viewer) <= 7, 'Fixture should overflow by only a few pixels');
+  assert.equal(await scrollRange(slot), 0);
+  await wheelOverDiff(viewer, 0, 40);
+  await page.waitForFunction(() => window.fixture.panel.shadowRoot.querySelector('.viewer-content').scrollTop > 0);
+  assert.equal(await readY(slot), 0);
+  await page.setViewportSize({ width: 900, height: 670 });
+  await viewer.evaluate(el => { el.scrollTop = 0; });
+  const anchorTop = (await firstChangedHunk.boundingBox()).y;
   await page.getByLabel('Diff context', { exact: true }).selectOption('all');
   await page.getByRole('button', { name: 'Current line 1', exact: true }).waitFor();
+  assert.ok(Math.abs((await firstChangedHunk.boundingBox()).y - anchorTop) < 2, 'Expanding context should keep the visible hunk in place');
   assert.equal(await page.locator('.row.add').count(), 7);
-  await page.locator('.code').evaluate(el => { el.scrollTop = 600; });
-  await page.waitForTimeout(100); // Let the native scroll event record the position.
-  const position = await page.locator('.code').evaluate(el => el.scrollTop);
-  assert.ok(position > 0);
+  const fileHeading = page.locator('.file-heading');
+  for (const viewport of [{ width: 1440, height: 1000 }, { width: 900, height: 670 }]) {
+    await page.setViewportSize(viewport);
+    assert.equal(await slot.evaluate(el => el.scrollHeight - el.clientHeight), 0,
+      `Review should fit without outer scrolling at ${viewport.width}×${viewport.height}`);
+    assert.equal(await code.evaluate(el => el.scrollHeight - el.clientHeight), 0, 'Code should not have a second vertical scroll range');
+    await viewer.evaluate(el => { el.scrollTop = 0; });
+    const headingTop = (await fileHeading.boundingBox()).y;
+    await wheelOverDiff(viewer, 0, 400);
+    await page.waitForFunction(() => window.fixture.panel.shadowRoot.querySelector('.viewer-content').scrollTop > 0);
+    assert.equal(await slot.evaluate(el => el.scrollTop), 0, 'Wheel over the diff should only move the viewer');
+    assert.equal((await fileHeading.boundingBox()).y, headingTop, 'The file heading should stay visible');
+  }
+  const bounds = await viewer.boundingBox();
+  const anchor = await code.locator('button.line').evaluateAll((lines, top) => {
+    const line = lines.find(el => el.getBoundingClientRect().bottom > top);
+    return { label: line.getAttribute('aria-label'), offset: line.getBoundingClientRect().top - top };
+  }, bounds.y);
+  const anchorLine = page.getByRole('button', { name: anchor.label, exact: true });
+  const assertAnchor = async target => {
+    assert.ok(Math.abs((await anchorLine.boundingBox()).y - (await target.boundingBox()).y - anchor.offset) < 2,
+      'Switching scroll owners should preserve the first visible line and offset');
+  };
+  const resizeSlot = async style => page.evaluate(style => Object.assign(document.querySelector('#app').style, style), style);
+  const expectHostScroll = async () => {
+    await page.locator('[data-host-scroll]').waitFor();
+    assert.equal(await scrollRange(viewer), 0, 'Fallback should not scroll the viewer vertically');
+    assert.equal(await scrollRange(code), 0, 'Fallback should not scroll the code vertically');
+    assert.ok(await scrollRange(slot) > 0);
+  };
+  // Shrink just the slot, leaving the browser taller than the old viewport cutoff.
+  await resizeSlot({ flex: '0 0 180px' });
+  await expectHostScroll();
+  await assertAnchor(slot);
+  const fallbackY = await readY(slot);
+  await wheelOverDiff(slot, 0, 90);
+  await page.waitForFunction(y => window.fixture.slot.scrollTop > y, fallbackY);
+  await slot.evaluate((el, y) => { el.scrollTop = y; }, fallbackY);
+  await settleScroll();
+  await resizeSlot({ flex: '' });
+  await page.locator('[data-host-scroll]').waitFor({ state: 'detached' });
+  await assertAnchor(viewer);
+  await page.setViewportSize({ width: 1440, height: 1050 });
+  await resizeSlot({ width: '600px' });
+  await expectHostScroll();
+  await page.locator('.notes-switch').waitFor();
+  await resizeSlot({ width: '' });
+  await page.locator('[data-host-scroll]').waitFor({ state: 'detached' });
+  const wrapCode = page.locator('.wrap-control input');
+  await wrapCode.uncheck();
+  await viewer.evaluate(el => { el.scrollTop = 0; });
+  assert.ok(await viewer.evaluate(el => el.scrollWidth > el.clientWidth), 'Long lines should pan on the bounded viewer');
+  assert.equal(await slot.evaluate(el => el.scrollWidth - el.clientWidth), 0);
+  await wheelOverDiff(viewer, 120, 0);
+  await page.waitForFunction(() => window.fixture.panel.shadowRoot.querySelector('.viewer-content').scrollLeft > 0);
+  assert.equal(await readY(viewer), 0);
+  await viewer.evaluate(el => { el.scrollTop = 600; });
+  await settleScroll();
+  const position = await viewer.evaluate(el => [el.scrollTop, el.scrollLeft]);
+  assert.ok(position.every(offset => offset > 0));
   await page.evaluate(() => window.fixture.hide());
   await page.evaluate(() => window.fixture.show());
-  await page.waitForFunction(position => window.fixture.panel.shadowRoot.querySelector('.code')?.scrollTop === position, position);
+  await page.waitForFunction(([top, left]) => {
+    const viewer = window.fixture.panel.shadowRoot.querySelector('.viewer-content');
+    return viewer?.scrollTop === top && viewer.scrollLeft === left;
+  }, position);
+  await wrapCode.check();
   assert.equal(await page.getByLabel('Diff context', { exact: true }).inputValue(), 'all');
   assert.match(await page.locator('.file-heading h3').textContent(), /chips.ts/);
   await page.getByRole('button', { name: 'Current line 88', exact: true }).scrollIntoViewIfNeeded();
@@ -56,6 +144,7 @@ try {
   };
   for (const layout of ['workbench', 'focus']) {
     await changeLayout(layout);
+    assert.equal(await slot.evaluate(el => el.scrollHeight - el.clientHeight), 0, `${layout} should fit the slot`);
     await page.screenshot({ path: `${dir}/${layout}-desktop.png`, fullPage: true });
     await page.evaluate(() => document.body.classList.add('light'));
     await page.screenshot({ path: `${dir}/${layout}-light.png`, fullPage: true });
@@ -68,11 +157,11 @@ try {
       const wrap = page.locator('.wrap-control input');
       for (const wrapped of [true, false]) {
         await wrap.setChecked(wrapped);
-        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${layout} overflow at ${width}px, wrap=${wrapped}`);
+        assert.equal(await slot.evaluate(el => el.scrollWidth > el.clientWidth), false, `${layout} overflow at ${width}px, wrap=${wrapped}`);
       }
       await wrap.check();
       if (width === 390) {
-        await page.evaluate(() => scrollTo(0, 0));
+        await slot.evaluate(el => { el.scrollTop = 0; });
         await page.screenshot({ path: `${dir}/${layout}-phone.png`, fullPage: true });
       }
     }
@@ -83,7 +172,7 @@ try {
   await page.screenshot({ path: `${dir}/phone-files.png` });
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('dialog').evaluate(el => el.open), false);
-  await page.locator('.mobile-notes').click();
+  await page.locator('.notes-switch').click();
   assert.match(await page.locator('dialog').textContent(), /Keep this guard/);
   await page.screenshot({ path: `${dir}/phone-notes.png` });
   await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
@@ -116,29 +205,78 @@ try {
   // Keep a draft while switching sources; old coordinates must not become saveable.
   await page.locator('[data-source="git-compare"]').click();
   await page.locator('form[aria-label="Compare revisions"]').waitFor();
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'Compare controls overflow');
+  assert.equal(await slot.evaluate(el => el.scrollWidth > el.clientWidth), false, 'Compare controls overflow');
   assert.equal(await page.getByRole('button', { name: 'Save comment', exact: true }).isDisabled(), true);
   await page.screenshot({ path: `${dir}/phone-compare.png`, fullPage: true });
-  // A frozen comparison must retain its selected file through chat navigation too.
+  // A frozen comparison must retain its selected file when the fixture replaces the bounded slot.
   await page.getByRole('button', { name: 'Cancel edit', exact: true }).click();
   await page.locator('.file-switch').click();
   await page.locator('dialog button[title="src/browser/chips.ts"]').click();
+  await slot.evaluate(el => { el.scrollTop = 0; });
+  const phoneAnchor = (await firstChangedHunk.boundingBox()).y;
+  assert.ok(phoneAnchor < (await slot.boundingBox()).height, 'The surviving hunk must be visible before expansion');
   await page.getByLabel('Diff context', { exact: true }).selectOption('all');
   await page.getByRole('button', { name: 'Current line 1', exact: true }).waitFor();
-  await page.evaluate(() => scrollTo(0, 1200));
-  await page.waitForTimeout(100);
-  const phonePosition = await page.evaluate(() => scrollY);
-  await page.evaluate(() => window.fixture.hide());
-  await page.evaluate(() => window.fixture.show());
-  await page.waitForFunction(position => scrollY === position, phonePosition);
+  assert.ok(Math.abs((await firstChangedHunk.boundingBox()).y - phoneAnchor) < 2, 'Expanding context should retain a visible hunk in host scroll mode');
+  await expectHostScroll();
+  const beforePhoneWheel = await readY(slot);
+  await wheelOverDiff(slot, 0, 90);
+  await page.waitForFunction(y => window.fixture.slot.scrollTop > y, beforePhoneWheel);
+  await slot.evaluate(el => { el.scrollTop = 1200; });
+  await settleScroll();
+  const phonePosition = await slot.evaluate(el => el.scrollTop);
+  assert.ok(phonePosition > 0);
+  await page.evaluate(() => window.fixture.replaceSlot());
+  await page.waitForFunction(position => window.fixture.slot.scrollTop === position, phonePosition);
   assert.match(await page.locator('.file-heading h3').textContent(), /chips.ts/);
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  assert.equal(await slot.evaluate(el => el.scrollWidth > el.clientWidth), false);
   await page.getByRole('button', { name: 'Current line 88', exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${dir}/expanded-phone.png` });
+
+  // Compare controls and help can take more space than a short slot has, even in a tall viewport.
+  await page.setViewportSize({ width: 900, height: 670 });
+  await page.locator('.source-help summary').click();
+  await resizeSlot({ flex: '0 0 180px' });
+  await expectHostScroll();
+  await page.getByLabel('Diff context', { exact: true }).selectOption('3');
+  await page.getByRole('button', { name: 'Current line 1', exact: true }).waitFor({ state: 'detached' });
+  await slot.evaluate(el => { el.scrollTop = 0; });
+  const slotBottom = await slot.evaluate(el => el.getBoundingClientRect().bottom);
+  assert.ok((await firstChangedHunk.boundingBox()).y > slotBottom, 'The diff should start below the fold');
+  await page.getByLabel('Diff context', { exact: true }).selectOption('all');
+  await page.getByRole('button', { name: 'Current line 1', exact: true }).waitFor();
+  assert.equal(await readY(slot), 0, 'Expanding a diff entirely below the fold should not scroll the controls away');
+  await page.locator('.notes-switch').click();
+  assert.match(await page.locator('dialog').textContent(), /Keep this guard/);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => {
+    const { peer } = window.fixture.context;
+    const request = peer.request;
+    peer.request = async (op, input) => op === 'changes'
+      ? [...Array.from({ length: 250 }, (_, i) => `example-${i}.ts`), ...await request(op, input)]
+      : request(op, input);
+  });
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await page.getByRole('button', { name: 'Current line 1', exact: true }).waitFor();
+  await slot.evaluate(el => { el.scrollTop = 0; });
+  assert.ok((await code.boundingBox()).y < 800, 'A long file list must not push the diff below thousands of pixels of navigation');
+  await slot.evaluate(el => { el.scrollTop = 1200; });
+  await page.locator('.file-switch').evaluate(el => el.click());
+  await page.locator('dialog button[title="example-249.ts"]').waitFor();
+  await page.locator('dialog button[title="src/browser/panel.ts"]').click();
+  await page.locator('.file-heading h3').filter({ hasText: 'src/browser/panel.ts' }).waitFor();
+  const heading = await fileHeading.boundingBox();
+  assert.ok(heading.y >= (await slot.boundingBox()).y - 1 && heading.y + heading.height <= slotBottom + 1,
+    'Choosing a different file in fallback should show its heading, not retain the old diff offset');
+  await page.getByRole('button', { name: 'Current line 88', exact: true }).click();
+  await page.getByRole('button', { name: 'Current line 93', exact: true }).click({ modifiers: ['Shift'] });
+  const shortTextarea = await page.locator('.editor textarea').boundingBox();
+  assert.ok(shortTextarea.y + shortTextarea.height > (await slot.boundingBox()).y && shortTextarea.y < slotBottom,
+    'A focused textarea should be visible even when the editor is too tall for the slot');
   await page.evaluate(() => window.fixture.dispose());
   assert.equal(await page.evaluate(() => window.fixture.styleRoots), 0);
   assert.deepEqual(errors, []);
-  console.log('Production browser checks passed: expanded context and highlighted diff; desktop/phone scroll restoration; frozen comparison navigation; dark/light desktop; 360/390/430px phones; wrapping; preserved draft; sheets; modal keyboard containment; range editing; attach; stale draft; style lifecycle.');
+  console.log('Production browser checks passed: near-fit wheel scrolling, short/narrow slot fallback, resize and remount scroll restoration, horizontal panning, visible context anchors, short-slot editor focus, themes, sheets, drafts, attachment and style lifecycle.');
 } finally {
   await browser?.close();
   await server.close();

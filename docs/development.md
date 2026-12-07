@@ -8,7 +8,7 @@ This repository starts from the plugin snapshot in [CompN3rd/pi-web at `d0c7a212
 
 The development dependency pins the supported minimum, PI WEB `1.202611.1`, in both package and lockfile. Both entries use API v5. The browser requires public stylesheet-integration v1 and shared Markdown rendering v1; there are no local replacement declarations or private production imports. Typechecking, all 114 tests, build and artifact checks pass. The Review UI CI matrix checks both the pinned minimum and the latest published host, including Chromium acceptance; live-host testing remains pending. See [compatibility results](compatibility.md).
 
-The `0.4.0` release is enabled for publication with live-host testing tracked as follow-up work in the [validation checklist](composer-design.md#release-gate). Reproduce validation with:
+Live-host testing is tracked as follow-up work in the [validation checklist](composer-design.md#release-gate). Reproduce release validation with:
 
 ```sh
 npm ci --ignore-scripts
@@ -42,4 +42,4 @@ See [UI testing](ui-testing.md) for the screenshot-review checklist and [releasi
 - Interface sources are registered in `plugin:code-review:review`. Language packs can translate stable keys from `src/browser/localization.ts`; plain backend diagnostics and exported feedback remain unchanged. Lit localization controllers own update subscriptions and cleanup.
 - Browser dependencies are bundled under `dist/browser`; server JavaScript remains outside that public directory. The whole plugin can be built separately from the host after the dependency gate is satisfied.
 
-Version `0.4.0` is packaged for public npm distribution as `@compn3rd/pi-web-code-review`. Release publication is separate from host installation and activation. Do not publish the PI WEB host to ship this plugin.
+The plugin is packaged for public npm distribution as `@compn3rd/pi-web-code-review`. Release publication is separate from host installation and activation. Do not publish the PI WEB host to ship this plugin.

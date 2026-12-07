@@ -19,7 +19,7 @@ const diff = `@@ -84,8 +84,14 @@ async attach(context)
    pending.set(key, { revision, comments });
  }
 `;
-const expandedDiff = `@@ -1,91 +1,97 @@\n${Array.from({ length: 83 }, (_, i) => ` // surrounding context ${i + 1}\n`).join('')}${diff.split('\n').slice(1).join('\n')}`;
+const expandedDiff = `@@ -1,91 +1,97 @@\n${Array.from({ length: 83 }, (_, i) => ` // surrounding context ${i + 1}${i === 0 ? ' long source line'.repeat(20) : ''}\n`).join('')}${diff.split('\n').slice(1).join('\n')}`;
 const lifetime = new AbortController();
 const activation = await plugin.activate({ apiVersion: 5, pluginId: 'review-acceptance', runtimePluginId: 'review-acceptance', html, svg, signal: lifetime.signal, lifetimeSignal: lifetime.signal });
 let styleRoots = 0;
@@ -41,5 +41,16 @@ const context = {
   host: { requestRender() {} },
   prompt: { setChip(chip) { attachedChip = chip; }, removeChip() { attachedChip = undefined; } },
 };
-render(activation.contributions.workspacePanels[0].render(context), document.querySelector('#app'));
-window.fixture = { hide() { render(null, document.querySelector('#app')); }, show() { render(activation.contributions.workspacePanels[0].render(context), document.querySelector('#app')); }, get panel() { return document.querySelector('#app').firstElementChild; }, get attachedChip() { return attachedChip; }, get styleRoots() { return styleRoots; }, context, dispose() { lifetime.abort(); activation.dispose(new AbortController().signal); } };
+// Match the host's height-constrained workspace slot, including its shadow boundary.
+const root = document.querySelector('#app').attachShadow({ mode: 'open' });
+root.innerHTML = '<style>.panel-content { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: auto; }</style><div class="panel-content"></div>';
+let slot = root.querySelector('.panel-content');
+window.fixture = {
+  hide() { render(null, slot); },
+  show() { render(activation.contributions.workspacePanels[0].render(context), slot); },
+  replaceSlot() { this.hide(); const next = slot.cloneNode(); slot.replaceWith(next); slot = next; this.show(); },
+  get slot() { return slot; }, get panel() { return slot.firstElementChild; },
+  get attachedChip() { return attachedChip; }, get styleRoots() { return styleRoots; },
+  context, dispose() { lifetime.abort(); activation.dispose(new AbortController().signal); },
+};
+window.fixture.show();

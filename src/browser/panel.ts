@@ -8,12 +8,27 @@ import { anchorInSnapshot, anchorLabel, randomId, ReviewStore, reviewMarkdown, s
 import type { ReviewChips } from "./chips.js";
 
 interface Editor extends Anchor { body: string; hash: string; id?: string; createdAt?: number }
+interface ScrollPosition { top: number; left: number }
+interface VisibleLine { button: HTMLButtonElement; offset: number }
+const MIN_DIFF_HEIGHT = 96;
 export type FeedbackErrorKind = "acceptance" | "action" | "read";
 
 function selectionKey(context: WorkspacePanelContext): string {
   const session = context.state?.selectedSession;
   return JSON.stringify([workspaceKey(context), context.workspace.path, context.state?.selectedMachine?.id,
     session?.id, session?.cwd, session?.pending, session?.archived]);
+}
+
+function verticalScrollParent(element: Element): Element {
+  const parent = (child: Element) => {
+    const root = child.getRootNode();
+    return child.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+  };
+  for (let ancestor = parent(element); ancestor !== null; ancestor = parent(ancestor)) {
+    const overflow = element.ownerDocument.defaultView?.getComputedStyle(ancestor).overflowY;
+    if (overflow === "auto" || overflow === "scroll" || overflow === "overlay") return ancestor;
+  }
+  return element.ownerDocument.scrollingElement ?? element.ownerDocument.documentElement;
 }
 
 export class ReviewPanel extends LitElement {
@@ -34,13 +49,20 @@ export class ReviewPanel extends LitElement {
   private preferenceError = "";
   private source: ReviewSource = "files";
   private diffContext: number | "all" = 3;
-  private scrollPositions = new Map<Element, { top: number; left: number }>();
+  private scrollPositions = new Map<Element, ScrollPosition>();
+  private outerPosition: ScrollPosition | undefined;
+  private visibleLine: VisibleLine | undefined;
   private restoringScroll = false;
+  private outerScroller: Element | undefined;
+  private layoutObserver: ResizeObserver | undefined;
+  private resetFileScroll = false;
   private rememberScroll = (event: Event): void => {
     const target = event.target === this.ownerDocument ? this.ownerDocument.scrollingElement : event.target;
-    if (this.isConnected && !this.restoringScroll && target instanceof Element && (this.renderRoot.contains(target) || target.contains(this))) {
-      this.scrollPositions.set(target, { top: target.scrollTop, left: target.scrollLeft });
-    }
+    if (!this.isConnected || this.restoringScroll || !(target instanceof Element)) return;
+    const position = { top: target.scrollTop, left: target.scrollLeft };
+    if (target === this.outerScroller) this.outerPosition = position;
+    else if (this.renderRoot.contains(target)) this.scrollPositions.set(target, position);
+    if (target === this.diffScroller()) this.visibleLine = this.firstVisibleLine(target);
   };
   private baseRef = "main";
   private headRef = "HEAD";
@@ -73,11 +95,23 @@ export class ReviewPanel extends LitElement {
     this.connection++;
     void this.loadComments();
     this.renderRoot.addEventListener("scroll", this.rememberScroll, true);
-    this.ownerDocument.addEventListener("scroll", this.rememberScroll, true);
+    // Host workspace slots can live in another shadow root; their scroll events do not reach the document.
+    this.outerScroller = verticalScrollParent(this);
+    this.outerScroller.addEventListener("scroll", this.rememberScroll);
+    this.ownerDocument.addEventListener("scroll", this.rememberScroll);
+    const Resize = this.ownerDocument.defaultView?.ResizeObserver;
+    if (Resize !== undefined) {
+      this.layoutObserver = new Resize(this.fitReview);
+      this.layoutObserver.observe(this.outerScroller);
+      this.layoutObserver.observe(this);
+    }
     // Reattaching the same panel is navigation, not a request to reset a comparison.
     if (this.view === undefined) void this.refresh();
     else void this.loadList();
     const positions = new Map(this.scrollPositions);
+    const outerPosition = this.outerPosition;
+    const anchor = this.visibleLine;
+    const wasHostScroll = this.hasAttribute("data-host-scroll");
     const connection = this.connection;
     this.restoringScroll = true;
     void this.updateComplete.then(() => {
@@ -85,6 +119,15 @@ export class ReviewPanel extends LitElement {
         if (!this.isConnected || this.connection !== connection) return;
         for (const [element, position] of positions) {
           element.scrollTop = position.top; element.scrollLeft = position.left;
+        }
+        if (outerPosition !== undefined && this.outerScroller !== undefined) {
+          this.outerScroller.scrollTop = outerPosition.top; this.outerScroller.scrollLeft = outerPosition.left;
+        }
+        if (this.hasAttribute("data-host-scroll") !== wasHostScroll) {
+          const oldHorizontal = this.horizontalScroller(wasHostScroll);
+          const horizontal = this.horizontalScroller(!wasHostScroll);
+          if (horizontal !== null && oldHorizontal !== null) horizontal.scrollLeft = positions.get(oldHorizontal)?.left ?? 0;
+          this.alignLine(anchor);
         }
       };
       restore();
@@ -100,21 +143,105 @@ export class ReviewPanel extends LitElement {
   override disconnectedCallback(): void {
     this.connection++; this.feedbackRead++;
     this.renderRoot.removeEventListener("scroll", this.rememberScroll, true);
-    this.ownerDocument.removeEventListener("scroll", this.rememberScroll, true);
+    this.outerScroller?.removeEventListener("scroll", this.rememberScroll);
+    this.outerScroller = undefined;
+    this.ownerDocument.removeEventListener("scroll", this.rememberScroll);
+    this.layoutObserver?.disconnect();
+    this.layoutObserver = undefined;
     this.closeDialog();
     this.listing?.abort(); this.reading?.abort(); this.comparing?.abort();
     super.disconnectedCallback();
   }
   protected override updated(changed: PropertyValues<this>): void {
     if (changed.has("revision") && changed.get("revision") !== undefined) void this.refresh();
+    for (const chrome of this.renderRoot.querySelectorAll(".review-chrome, .viewer-chrome")) this.layoutObserver?.observe(chrome);
+    this.fitReview();
+    if (this.resetFileScroll) {
+      this.resetFileScroll = false;
+      if (this.view !== undefined) this.startOfFile();
+    }
     if (this.focusEditor) {
       const textarea = this.renderRoot.querySelector<HTMLTextAreaElement>(".editor textarea");
-      if (textarea !== null) {
+      const editor = textarea?.closest(".editor");
+      if (textarea != null && editor != null) {
         this.focusEditor = false;
         textarea.focus({ preventScroll: true });
-        textarea.closest(".editor")?.scrollIntoView({ block: "nearest" });
+        const scroller = this.diffScroller();
+        const bounds = scroller === undefined ? undefined : this.scrollBounds(scroller);
+        const fits = bounds === undefined || editor.getBoundingClientRect().height <= bounds.bottom - bounds.top;
+        (fits ? editor : textarea).scrollIntoView({ block: "nearest", inline: "nearest" });
       }
     }
+  }
+  private diffScroller(): Element | undefined {
+    return this.hasAttribute("data-host-scroll") ? this.outerScroller : this.renderRoot.querySelector(".viewer-content") ?? undefined;
+  }
+  private horizontalScroller(hostScroll: boolean): Element | null {
+    return this.renderRoot.querySelector(hostScroll ? ".code" : ".viewer-content");
+  }
+  private scrollBounds(scroller: Element) {
+    const viewport = this.ownerDocument.defaultView?.innerHeight ?? 0;
+    if (scroller === this.ownerDocument.scrollingElement) return { top: 0, bottom: viewport };
+    const rect = scroller.getBoundingClientRect();
+    return { top: Math.max(0, rect.top + scroller.clientTop), bottom: Math.min(viewport, rect.top + scroller.clientTop + scroller.clientHeight) };
+  }
+  private firstVisibleLine(scroller: Element): VisibleLine | undefined {
+    const { top, bottom } = this.scrollBounds(scroller);
+    if (bottom <= top) return undefined;
+    const lines = this.renderRoot.querySelectorAll<HTMLButtonElement>(".code button.line");
+    // Rows are in document order; avoid measuring every row during a native scroll event.
+    let low = 0, high = lines.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (lines.item(middle).getBoundingClientRect().bottom > top) high = middle; else low = middle + 1;
+    }
+    const button = lines[low];
+    if (button === undefined) return undefined;
+    const y = button.getBoundingClientRect().top;
+    return y < bottom ? { button, offset: y - top } : undefined;
+  }
+  private alignLine(line: VisibleLine | undefined): void {
+    const scroller = this.diffScroller();
+    if (line?.button.isConnected !== true || scroller === undefined) return;
+    scroller.scrollTop += line.button.getBoundingClientRect().top - this.scrollBounds(scroller).top - line.offset;
+  }
+  private fitReview = (): void => {
+    const outer = this.outerScroller;
+    const chrome = this.renderRoot.querySelector<HTMLElement>(".review-chrome");
+    const viewerChrome = this.renderRoot.querySelector<HTMLElement>(".viewer-chrome");
+    const workspace = this.renderRoot.querySelector(".review-workspace");
+    if (this.clientWidth === 0 || outer === undefined || chrome === null || viewerChrome === null || workspace === null) return;
+    // Estimate the worst-case space left for the diff in the bounded layout, independent of its content height.
+    const style = this.ownerDocument.defaultView?.getComputedStyle(workspace);
+    const narrow = style?.getPropertyValue("--narrow-review").trim() === "1";
+    const notesFraction = (parseFloat(style?.getPropertyValue("--stacked-notes-height") ?? "") || 0) / 100;
+    const viewerHeight = (outer.clientHeight - chrome.offsetHeight) * (1 - notesFraction);
+    const hostScroll = narrow || outer === this.ownerDocument.scrollingElement || viewerHeight - viewerChrome.offsetHeight < MIN_DIFF_HEIGHT;
+    const wasHostScroll = this.hasAttribute("data-host-scroll");
+    if (hostScroll === wasHostScroll) return;
+    const scroller = this.diffScroller();
+    const line = this.visibleLine ?? (scroller === undefined ? undefined : this.firstVisibleLine(scroller));
+    const left = this.horizontalScroller(wasHostScroll)?.scrollLeft ?? 0;
+    this.toggleAttribute("data-host-scroll", hostScroll);
+    const horizontal = this.horizontalScroller(hostScroll);
+    if (horizontal !== null) horizontal.scrollLeft = left;
+    this.alignLine(line);
+    const newScroller = this.diffScroller();
+    if (newScroller !== undefined) this.visibleLine = this.firstVisibleLine(newScroller);
+  };
+  private startOfFile(): void {
+    for (const hostScroll of [false, true]) {
+      const horizontal = this.horizontalScroller(hostScroll);
+      if (horizontal !== null) horizontal.scrollLeft = 0;
+    }
+    const scroller = this.diffScroller();
+    if (scroller === undefined) return;
+    if (scroller !== this.outerScroller) { scroller.scrollTop = 0; return; }
+    const heading = this.renderRoot.querySelector(".file-heading");
+    if (heading === null) return;
+    const bounds = this.scrollBounds(scroller);
+    const rect = heading.getBoundingClientRect();
+    if (rect.top < bounds.top || rect.bottom > bounds.bottom) scroller.scrollTop += rect.top - bounds.top;
   }
   updateContext(context: WorkspacePanelContext): void {
     const selection = selectionKey(context);
@@ -237,8 +364,8 @@ export class ReviewPanel extends LitElement {
       if (signal.aborted) return;
       if (this.view?.path !== path) {
         this.scrollPositions.clear();
-        const code = this.renderRoot.querySelector(".code");
-        if (code !== null) { code.scrollTop = 0; code.scrollLeft = 0; }
+        this.outerPosition = undefined; this.visibleLine = undefined;
+        this.resetFileScroll = true;
       }
       this.view = next;
       if (this.editor !== undefined) this.focusEditor = true;
@@ -252,22 +379,16 @@ export class ReviewPanel extends LitElement {
   private async changeDiffContext(value: string): Promise<void> {
     const previous = this.view;
     const code = this.renderRoot.querySelector<HTMLElement>(".code");
-    const top = code?.getBoundingClientRect().top ?? 0;
-    const line = [...this.renderRoot.querySelectorAll<HTMLButtonElement>(".code button.line")]
-      .find((button) => button.getBoundingClientRect().bottom > Math.max(0, top));
-    const label = line?.getAttribute("aria-label");
-    const offset = line?.getBoundingClientRect().top ?? top;
+    const scroller = this.diffScroller();
+    const line = scroller === undefined ? undefined : this.firstVisibleLine(scroller);
+    const label = line?.button.getAttribute("aria-label");
     this.diffContext = value === "all" ? "all" : Number(value);
     if (this.view !== undefined) await this.openFile(this.view.path);
     this.requestUpdate(); await this.updateComplete;
-    if (!this.isConnected || label == null || code === null || !code.isConnected
+    if (!this.isConnected || line === undefined || label == null || code === null || !code.isConnected
       || this.view?.path !== previous?.path || this.view?.source !== previous?.source) return;
     const next = [...code.querySelectorAll<HTMLButtonElement>("button.line")].find((button) => button.getAttribute("aria-label") === label);
-    if (next !== undefined) {
-      const delta = next.getBoundingClientRect().top - offset;
-      if (code.scrollHeight > code.clientHeight) code.scrollTop += delta;
-      else if (offset >= 0) this.ownerDocument.defaultView?.scrollBy(0, delta);
-    }
+    if (next !== undefined) this.alignLine({ button: next, offset: line.offset });
   }
   private selectSource(value: string): void {
     if (value !== "files" && !isGitSource(value)) return;
@@ -385,7 +506,7 @@ export class ReviewPanel extends LitElement {
     if (editor === undefined) return null;
     const valid = !this.viewLoading && editor.hash === this.view?.hash && anchorInSnapshot(editor, this.view);
     const t = this.text.t;
-    return html`<section class="editor" aria-label=${t("editor")}>
+    return html`<section class="editor" dir=${this.text.direction} aria-label=${t("editor")}>
       <strong>${anchorLabel(editor)} · ${t(editor.id === undefined ? "draft" : "edit")}</strong>
       ${valid ? null : html`<p role="alert">${t("invalidRange")}</p>`}
       <label>${t("comment")}<textarea dir="auto" ?disabled=${this.saving} rows="4" .value=${editor.body} @input=${(event: Event) => { this.changeEditor("body", event); }} @keydown=${(event: KeyboardEvent) => {
@@ -442,6 +563,7 @@ export class ReviewPanel extends LitElement {
     const files = this.entries.filter((entry) => entry.type === "file");
     const fileIndex = files.findIndex((entry) => entry.path === view?.path);
     return html`<section class=${`review-panel ${this.preferences.layout}${this.preferences.wrapCode ? " wrap" : ""}`} aria-label=${t("name")} dir=${this.text.direction}>
+      <div class="review-chrome">
       <header class="review-header"><h2>${t("heading")}</h2><div class="review-actions">
         <span>${t("savedCount", { count: this.comments.length })} <span class="draft-count">· ${t(this.editor === undefined ? "noDraft" : "unsaved")}</span></span>
         <button class="ui-button primary attach" title=${t("attachHelp")} ?disabled=${this.saving || this.comments.length === 0} @click=${() => { void this.attachReview(); }}>${t("attach")}</button>
@@ -483,15 +605,18 @@ export class ReviewPanel extends LitElement {
         ${Object.values(this.feedbackErrors).filter(Boolean).map((message) => html`<p class="notice" role="alert">${t(message)}</p>`)}
         <button class="ui-button" @click=${() => { this.reportFeedbackError("", "acceptance"); this.reportFeedbackError("", "action"); this.reportFeedbackError("", "read"); }}>${t("dismiss")}</button>`}
       <p class="notice" role="status" aria-live="polite">${this.listLoading || this.viewLoading || this.comparing !== undefined ? t("loading") : t(this.notice)}</p>
+      </div>
       <div class="review-workspace"><nav class="file-nav" aria-label=${t("files")}>${this.renderFiles()}</nav><main class="viewer">
-      <div class="view-tools"><button class="ui-button file-switch" @click=${() => { this.openDialog("files"); }} title=${view?.path ?? t("files")}>${this.preferences.layout === "focus" ? view?.path.split("/").pop() ?? t("choose") : t("filesCount", { count: this.entries.length })} ▾</button>
-        <button class="ui-button mobile-notes" @click=${() => { this.openDialog("notes"); }}>${t("notesCount", { count: this.comments.length })}</button>
+      <div class="viewer-chrome"><div class="view-tools"><button class="ui-button file-switch" @click=${() => { this.openDialog("files"); }} title=${view?.path ?? t("files")}>${this.preferences.layout === "focus" ? view?.path.split("/").pop() ?? t("choose") : t("filesCount", { count: this.entries.length })} ▾</button>
+        <button class="ui-button notes-switch" @click=${() => { this.openDialog("notes"); }}>${t("notesCount", { count: this.comments.length })}</button>
         <button class="ui-button file-step" aria-label=${t("previous")} ?disabled=${this.listLoading || fileIndex <= 0} @click=${() => { this.stepFile(-1); }}>${this.text.direction === "rtl" ? "→" : "←"}</button>
         <button class="ui-button file-step" aria-label=${t("next")} ?disabled=${this.listLoading || fileIndex >= files.length - 1} @click=${() => { this.stepFile(1); }}>${this.text.direction === "rtl" ? "←" : "→"}</button>
         <label class="wrap-control"><input type="checkbox" .checked=${this.preferences.wrapCode} @change=${(event: Event) => { if (event.target instanceof HTMLInputElement) this.setPreferences({ ...this.preferences, wrapCode: event.target.checked }); }}>${t("wrap")}</label>
       </div>
-      ${view === undefined ? html`<div class="empty-state"><h3>${t(this.viewLoading ? "opening" : "chooseStart")}</h3><p>${t("chooseHelp")}</p></div>` : html`<div class="file-heading"><h3>${view.path}</h3><span class="hint">${t(sourceLabel(view.source, view.comparison))}</span></div>
-        <div class="code" dir="ltr" aria-label=${t("source")} aria-busy=${String(this.viewLoading)}>${view.rows.map((row) => {
+      ${view === undefined ? null : html`<div class="file-heading"><h3 title=${view.path}>${view.path}</h3><span class="hint" title=${t(sourceLabel(view.source, view.comparison))}>${t(sourceLabel(view.source, view.comparison))}</span></div>`}
+      </div>
+      <div class="viewer-content" dir="ltr">
+      ${view === undefined ? html`<div class="empty-state" dir=${this.text.direction}><h3>${t(this.viewLoading ? "opening" : "chooseStart")}</h3><p>${t("chooseHelp")}</p></div>` : html`<div class="code" dir="ltr" aria-label=${t("source")} aria-busy=${String(this.viewLoading)}>${view.rows.map((row) => {
           const anchor = row.line === undefined || row.side === undefined ? undefined : { path: view.path, source: view.source, side: row.side, start: row.line, end: row.line };
           const selected = anchor !== undefined && this.editor?.path === view.path && this.editor.source === view.source && this.editor.hash === view.hash
             && this.editor.side === row.side && anchor.start >= this.editor.start && anchor.start <= this.editor.end;
@@ -503,8 +628,8 @@ export class ReviewPanel extends LitElement {
           </div>${inlineEditor && this.editor?.side === row.side && this.editor?.start === row.line ? this.renderEditor() : null}${comments.map((comment) => html`<div class="inline-comment">${this.renderMarkdown(comment.body)}<div class="toolbar"><button class="ui-button" ?disabled=${this.saving} @click=${() => { this.editComment(comment); }}>${t("editComment")}</button></div></div>`)}`;
         })}</div>${view.rows.length === 0 ? html`<p class="notice">${t("noLines")}</p>` : null}`}
       ${inlineEditor ? null : this.renderEditor()}
-      <div class="hintbar"><span class="desktop-hint">${t("desktopHint")}</span><span class="phone-hint">${t("phoneHint")}</span></div>
-      </main><aside class="saved-review" aria-label=${t("savedReview")}><details ?open=${this.preferences.layout === "workbench"}><summary>${t("savedComments", { count: this.comments.length })}</summary>${this.renderSaved()}</details></aside></div>
+      <div class="hintbar" dir=${this.text.direction}><span class="desktop-hint">${t("desktopHint")}</span><span class="phone-hint">${t("phoneHint")}</span></div>
+      </div></main><aside class="saved-review" aria-label=${t("savedReview")}><details ?open=${this.preferences.layout === "workbench"}><summary>${t("savedComments", { count: this.comments.length })}</summary>${this.renderSaved()}</details></aside></div>
       ${this.renderDialog()}
     </section>`;
   }
