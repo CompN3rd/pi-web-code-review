@@ -174,6 +174,26 @@ describe("standalone Review panel", () => {
     expect(panel.shadowRoot?.querySelector<HTMLTextAreaElement>(".editor textarea")?.value).toBe("Still here");
     expect(panel.shadowRoot?.querySelector(".review-panel.focus")).not.toBeNull();
   });
+  it("skips metadata only for directory listings and preserves cancellation on versioned hosts", async () => {
+    const ctx = context();
+    const files = {
+      ...ctx.files, capabilityVersion: 1 as const, defaultUploadFolder: "uploads", maxInlinePreviewBytes: 1024,
+      previewUrl: vi.fn(), downloadUrl: vi.fn(), uploadFile: vi.fn(),
+    };
+    const list = vi.spyOn(files, "listFiles");
+    const read = vi.spyOn(files, "readFile");
+    const { panel } = await mount({ ...ctx, files });
+    const signal: unknown = expect.any(AbortSignal);
+    expect(list).toHaveBeenCalledWith("", { signal, metadata: "none" });
+    await open(panel);
+    expect(read).toHaveBeenCalledWith("a.ts", { signal });
+  });
+  it("keeps the path-only listing on legacy hosts", async () => {
+    const ctx = context();
+    const list = vi.spyOn(ctx.files, "listFiles");
+    await mount(ctx);
+    expect(list).toHaveBeenCalledWith("");
+  });
   it("opens the file sheet, navigates directories, then closes on file selection", async () => {
     const ctx = context();
     ctx.files.listFiles = vi.fn().mockImplementation((path: string) => Promise.resolve({ entries: path === "src" ? [{ name: "a.ts", path: "src/a.ts", type: "file" }] : [{ name: "a.ts", path: "a.ts", type: "file" }, { name: "src", path: "src", type: "directory" }] }));

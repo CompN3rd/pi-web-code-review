@@ -1,5 +1,13 @@
 # Release compatibility and validation
 
+## 0.4.2 — workspace file listings
+
+Compared 0.4.1 with PI WEB **1.202612.4** (`57a48a4b`, source review). Since **1.202611.7**, `listFiles` accepts `metadata: "none"`, which skips per-entry size and modification-time lookups. Review requests this for workspace directories because its picker only needs names, paths and entry types. File reads and Git comparisons are unchanged.
+
+The minimum stays **1.202611.1**: its versioned client forwards the abort signal and ignores the new option. Legacy file providers still receive just the path. Panel tests cover both request shapes; no live-host timing measurements were made.
+
+To benchmark locally with dev dependencies installed, run `node scripts/benchmark-listings.mjs /path/to/pi-web /path/to/output`. The upstream Git repository must contain `57a48a4b`. The script reads that revision without checking it out, generates temporary fixtures, verifies equivalent picker rows and truncation, and writes `metrics.json` and `results.md`. It measures the directory service, not browser or network latency.
+
 ## 0.4.1 patch
 
 This patch changes Review scrolling and leaves the PI WEB minimum, plugin APIs, dependency versions, and saved-comment format unchanged. All 114 tests, build, unpacked and extracted package smoke checks, and Chromium checks passed. Browser coverage now includes near-fit overflow, short and narrow slots, and scroll restoration after resize and remount. The contract assessment and dependency audit below are from 0.4.0; live-host checks remain open.

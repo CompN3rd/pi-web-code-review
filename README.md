@@ -4,7 +4,7 @@ A standalone Review tab for workspace files, staged/unstaged Git changes, and ac
 
 ## Requirements and installation
 
-Version **0.4.1** requires **PI WEB >=1.202611.1**, Node.js **>=22.19.0**, and Git for staged/unstaged and revision-comparison review. Checked against PI WEB `1.202611.1`; CI also checks the latest published host.
+Version **0.4.2** requires **PI WEB >=1.202611.1**, Node.js **>=22.19.0**, and Git for staged/unstaged and revision-comparison review. Checked against PI WEB `1.202611.1`; CI also checks the latest published host.
 
 Install `npm:@compn3rd/pi-web-code-review` through **Settings → Pi packages** on the target machine, then enable **Code Review** in **Settings → PI WEB plugins**. For local builds and manual installation, see the [usage guide](docs/usage.md).
 

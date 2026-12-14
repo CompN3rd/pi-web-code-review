@@ -321,8 +321,10 @@ export class ReviewPanel extends LitElement {
     try {
       let entries: FileTreeEntry[];
       if (this.source === "files") {
+        // Hosts before 1.202611.7 ignore metadata; Review only needs name, path and type.
+        const options = { signal, metadata: "none" } as const;
         const result = this.context.files.capabilityVersion === 1
-          ? await this.context.files.listFiles(this.directory, { signal }) : await this.context.files.listFiles(this.directory);
+          ? await this.context.files.listFiles(this.directory, options) : await this.context.files.listFiles(this.directory);
         if (result.truncated || result.entries.length > MAX_FILES) throw new Error("Directory is too large; enter a narrower directory");
         entries = result.entries.filter((entry) => isWorkspacePath(entry.path));
       } else {

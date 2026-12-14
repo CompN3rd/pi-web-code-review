@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+- Review skips unused file sizes and modification times when browsing workspace directories on PI WEB 1.202611.7 or newer. The minimum supported version remains 1.202611.1.
+
 ## 0.4.1
 
 ### Changed
