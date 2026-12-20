@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- Add theme-aware syntax highlighting to file reviews and Git diffs. Added and deleted code use separate syntax contexts.
+- Process syntax in a background worker, color visible lines in batches, and reuse unchanged lines on refresh. Unsupported languages and overly dense code fall back to plain text.
+
 ## 0.4.2
 
 - Review skips unused file sizes and modification times when browsing workspace directories on PI WEB 1.202611.7 or newer. The minimum supported version remains 1.202611.1.

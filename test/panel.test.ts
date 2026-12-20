@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FileContentResponse, PluginActivationResultV5, PluginLocalization, PluginPromptChip } from "@jmfederico/pi-web/plugin-api";
 import plugin from "../src/browser/index.js";
 import { ReviewPanel } from "../src/browser/panel.js";
+import { highlightSnapshot } from "../src/browser/highlight.js";
 import { preferencesKey } from "../src/browser/preferences.js";
 import { stylesheetIntegration } from "../src/browser/styling.js";
 import { markdownRendering } from "../src/browser/markdown.js";
-import { ReviewStore, storagePrefix, workspaceKey, type Comment } from "../src/browser/model.js";
+import { ReviewStore, storagePrefix, workspaceKey, type Comment, type Snapshot } from "../src/browser/model.js";
 import { context, savedComment } from "./context.js";
 import { IDBFactory } from "fake-indexeddb";
 import { deferred } from "./storageSupport.js";
@@ -121,6 +122,40 @@ describe("standalone Review panel", () => {
     expect(panel.shadowRoot?.querySelector(".file-heading h3")?.textContent).toBe("a.ts");
     expect(panel.shadowRoot?.querySelector<HTMLTextAreaElement>(".editor textarea")?.value).toBe("Keep this draft");
     expect(viewer.scrollTop).toBe(42); expect(viewer.scrollLeft).toBe(12);
+  });
+
+  it("finishes an invalidated read after reattachment and retains unchanged lines", async () => {
+    const ctx = context();
+    const { panel, host } = await mount(ctx); await open(panel);
+    const first = required(panel.shadowRoot?.querySelector(".row code"));
+    host.remove();
+    const pending = deferred<FileContentResponse>();
+    vi.spyOn(ctx.files, "readFile").mockReturnValueOnce(pending.promise);
+    panel.revision++; await panel.updateComplete;
+    document.body.append(host); await panel.updateComplete;
+    pending.resolve({ path: "a.ts", content: `${first.textContent}\nupdated`, encoding: "utf8", size: 12, modifiedAt: "now", binary: false, truncated: false });
+    await vi.waitFor(() => { expect(panel.shadowRoot?.querySelector(".code")?.textContent).toContain("updated"); });
+    expect(panel.shadowRoot?.querySelector(".row code")).toBe(first);
+  });
+
+  it("discards a refresh started while detached before navigating after reattachment", async () => {
+    const ctx = context();
+    ctx.files.listFiles = vi.fn().mockResolvedValue({ entries: ["a.ts", "b.ts"].map(path => ({ path, name: path, type: "file" })) });
+    const { panel, host } = await mount(ctx); await open(panel);
+    host.remove();
+    const pending = deferred<FileContentResponse>();
+    const read = vi.spyOn(ctx.files, "readFile").mockClear().mockReturnValueOnce(pending.promise);
+    panel.revision++; await panel.updateComplete;
+    expect(read).toHaveBeenCalledExactlyOnceWith("a.ts");
+    document.body.append(host); await panel.updateComplete;
+    await vi.waitFor(() => { expect(button(panel, "b.ts").disabled).toBe(false); });
+    button(panel, "b.ts").click();
+    const heading = () => panel.shadowRoot?.querySelector(".file-heading h3")?.textContent;
+    await vi.waitFor(() => { expect(heading()).toBe("b.ts"); });
+    pending.resolve({ path: "a.ts", content: "obsolete", encoding: "utf8", size: 8, modifiedAt: "now", binary: false, truncated: false });
+    await pending.promise; panel.requestUpdate(); await panel.updateComplete;
+    expect(heading()).toBe("b.ts");
+    expect(panel.shadowRoot?.textContent).not.toContain("obsolete");
   });
 
   it("requires v5 stylesheet integration and installs shared styles once per panel", async () => {
@@ -268,6 +303,96 @@ describe("standalone Review panel", () => {
     expect(icon.querySelector("circle")).not.toBeNull();
     expect(icon.querySelector("path")).not.toBeNull();
   });
+  it("cancels stale work and highlights each diff side after reattachment without rendering the panel", async () => {
+    const finish: (() => void)[] = [];
+    const terminate = vi.fn(), disconnect = vi.fn();
+    vi.stubGlobal("Worker", class {
+      terminate = terminate;
+      onmessage?: (event: MessageEvent) => void;
+      postMessage(view: Snapshot) {
+        finish.push(() => { this.onmessage?.(new MessageEvent("message", { data: highlightSnapshot(view) })); });
+      }
+    });
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(private visible: (entries: { target: Element; isIntersecting: boolean }[]) => void) {}
+      observe(target: Element) { this.visible([{ target, isIntersecting: true }]); }
+      unobserve = vi.fn();
+      disconnect = disconnect;
+    });
+    const ctx = context();
+    const diff = '@@ -1,2 +1,2 @@\n-/* old\n-value */\n+const value = "<img>";\n+// new\n';
+    ctx.peer = { request: vi.fn().mockImplementation((op: string) => Promise.resolve(op === "changes" ? ["example.ts"] : diff)) };
+    const { panel, host, contribution } = await mount(ctx);
+    chooseSource(panel, "git-staged");
+    await vi.waitFor(() => { expect(button(panel, "example.ts")).toBeDefined(); });
+    button(panel, "example.ts").click();
+    const root = required(panel.shadowRoot);
+    await vi.waitFor(() => { expect(root.querySelector(".add code")?.textContent).toBe('const value = "<img>";'); });
+    render(null, host);
+    expect(terminate).toHaveBeenCalledOnce();
+    render(contribution.render(ctx), host); await panel.updateComplete;
+    required(finish[0])();
+    expect(root.querySelector("code span")).toBeNull();
+    const line = required(root.querySelector(".add code"));
+    button(panel, "Refresh").click(); await panel.updateComplete;
+    await vi.waitFor(() => { expect(root.querySelector('.code[aria-busy="false"]')).not.toBeNull(); });
+    expect(root.querySelector(".add code")).toBe(line);
+    expect(finish).toHaveLength(2);
+    required(root.querySelector<HTMLButtonElement>(".add button.line")).click();
+    await panel.updateComplete; await editBody(panel, "Keep this draft");
+    const renders = vi.spyOn(panel, "render");
+    required(finish[1])(); await panel.updateComplete;
+    expect(renders).not.toHaveBeenCalled();
+    expect(root.querySelector(".add .hljs-keyword")?.textContent).toBe("const");
+    expect(root.querySelectorAll(".remove .hljs-comment")).toHaveLength(2);
+    expect(root.querySelector(".add code")?.textContent).toBe('const value = "<img>";');
+    expect(root.querySelector("code img, .meta code span")).toBeNull();
+    expect(root.querySelector<HTMLTextAreaElement>(".editor textarea")?.value).toBe("Keep this draft");
+    const keyword = root.querySelector(".add .hljs-keyword");
+    button(panel, "Refresh").click(); await panel.updateComplete;
+    await vi.waitFor(() => { expect(root.querySelector('.code[aria-busy="false"]')).not.toBeNull(); });
+    expect(root.querySelector(".add .hljs-keyword")).toBe(keyword);
+    expect(finish).toHaveLength(2);
+    chooseSource(panel, "files");
+    expect(disconnect).toHaveBeenCalledOnce();
+  });
+  it("distinguishes displayed context from the canonical hash on refresh", async () => {
+    const ctx = context();
+    let canonical = "@@ -1 +1 @@\n-old\n+new\n";
+    const expanded = "@@ -1,2 +1,2 @@\n-old\n+new\n extra\n";
+    ctx.peer = { request: vi.fn().mockImplementation((operation: string, input: { context: number }) =>
+      Promise.resolve(operation === "changes" ? ["example.ts"] : input.context === 3 ? canonical : expanded)) };
+    const { panel } = await mount(ctx);
+    chooseSource(panel, "git-staged");
+    await vi.waitFor(() => { expect(button(panel, "example.ts")).toBeDefined(); });
+    button(panel, "example.ts").click();
+    const root = required(panel.shadowRoot);
+    await vi.waitFor(() => { expect(root.querySelector(".add code")?.textContent).toBe("new"); });
+    const control = required(root.querySelector<HTMLSelectElement>(".context-control select"));
+    control.value = "20"; control.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => { expect(root.querySelector(".context code")?.textContent).toBe("extra"); });
+    const code = required(root.querySelector(".add code"));
+    required(root.querySelector<HTMLButtonElement>(".add button.line")).click(); await panel.updateComplete;
+    await editBody(panel, "Draft");
+    canonical = "@@ -1 +1 @@\n-before\n+after\n";
+    button(panel, "Refresh").click();
+    await vi.waitFor(() => { expect(root.querySelector(".code .editor")).toBeNull(); });
+    expect(root.querySelector(".add code")).toBe(code);
+    expect(button(panel, "Save comment").disabled).toBe(true);
+  });
+  it("keeps source readable and reviewable when the host blocks workers", async () => {
+    const blocked = vi.fn(function () { throw new Error("CSP"); });
+    vi.stubGlobal("Worker", blocked);
+    const ctx = context();
+    ctx.files.readFile = vi.fn().mockResolvedValue({ content: "<img>\n", binary: false, truncated: false });
+    const { panel } = await mount(ctx); await open(panel);
+    const root = required(panel.shadowRoot);
+    expect(blocked).toHaveBeenCalledOnce();
+    expect(root.querySelector(".row code")?.textContent).toBe("<img>");
+    expect(root.querySelector('code img, [role="alert"]')).toBeNull();
+    required(root.querySelector<HTMLButtonElement>("button.line")).click(); await panel.updateComplete;
+    expect(root.querySelector(".editor textarea")).not.toBeNull();
+  });
   it("reviews a frozen comparison, changes ranges, and restores saved comment endpoints for editing", async () => {
     const original: GitComparison = { baseRef: "main", headRef: "HEAD", mode: "merge-base", base: "a".repeat(40), head: "b".repeat(40) };
     let resolved = original;
@@ -281,7 +406,8 @@ describe("standalone Review panel", () => {
     button(panel, "compared.ts").click();
     await vi.waitFor(() => { expect(panel.shadowRoot?.querySelector('[aria-label="Current line 1"]')).not.toBeNull(); });
     required(panel.shadowRoot?.querySelector<HTMLButtonElement>('[aria-label="Current line 1"]')).click(); await panel.updateComplete;
-    expect(panel.shadowRoot?.querySelector(".add code")?.textContent).toBe("new");
+    const code = required(panel.shadowRoot?.querySelector(".add code"));
+    expect(code.textContent).toBe("new");
     expect(panel.shadowRoot?.querySelector(".add .sign")?.textContent).toBe("+");
     await editBody(panel, "Across several commits"); button(panel, "Save comment").click();
     await vi.waitFor(() => { expect(panel.shadowRoot?.querySelector("article")).not.toBeNull(); });
@@ -297,8 +423,9 @@ describe("standalone Review panel", () => {
       expect(panel.shadowRoot?.querySelector(".file-list summary")?.textContent).toContain("HEAD~3");
     });
     expect(peer).toHaveBeenCalledWith("compare", { source: "git-compare", baseRef: "HEAD~3", headRef: "HEAD", mode: "direct" }, expect.anything());
-    button(panel, "compared.ts").click();
     await vi.waitFor(() => { expect(panel.shadowRoot?.querySelector(".stale")).not.toBeNull(); });
+    expect(panel.shadowRoot?.querySelector(".add code")).toBe(code);
+    expect(panel.shadowRoot?.querySelector(".file-heading .hint")?.textContent).toContain("HEAD~3");
     expect(panel.shadowRoot?.querySelector(".inline-comment")).toBeNull();
     button(panel, "Edit comment").click();
     await vi.waitFor(() => { expect(button(panel, "Save comment").disabled).toBe(false); });

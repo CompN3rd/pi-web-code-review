@@ -17,6 +17,54 @@ try {
   await page.goto('http://127.0.0.1:5199/scripts/browser/');
   await page.waitForFunction(() => window.fixture?.panel?.shadowRoot);
   await page.locator('[data-source="git-unstaged"]').click();
+  // Load the built worker, not a test double. Rows outside the scrollport should
+  // remain plain until visited, even though tokenization covers both full sides.
+  await page.evaluate(() => {
+    const { peer } = window.fixture.context;
+    const original = peer.request;
+    peer.request = async (operation, input) => {
+      if (operation !== 'diff' || input.path !== 'test/chips.test.ts') return original(operation, input);
+      peer.request = original;
+      return '@@ -1,2000 +1,2000 @@\n' + Array.from({ length: 2000 }, (_, i) =>
+        `-const x${i} = "old"; // a\n+const x${i} = "<img>"; // b\n`).join('');
+    };
+  });
+  // Hold the real worker until a native drag has selected text in the shadow root.
+  const gate = Promise.withResolvers();
+  await page.route('**/assets/highlight.worker-*.js', async route => {
+    await gate.promise;
+    await route.continue();
+  }, { times: 1 });
+  const worker = page.waitForEvent('worker');
+  await page.locator('.file-nav button[title="test/chips.test.ts"]').click();
+  const additions = page.locator('.row.add code');
+  const drag = await additions.first().evaluate(line => {
+    const range = document.createRange();
+    range.setStart(line.firstChild, 0);
+    range.setEnd(line.firstChild, 8);
+    const rect = range.getBoundingClientRect();
+    return { start: rect.left + 1, end: rect.right, y: rect.top + rect.height / 2 };
+  });
+  await page.mouse.move(drag.start, drag.y);
+  await page.mouse.down();
+  await page.mouse.move(drag.end, drag.y, { steps: 4 });
+  await page.mouse.up();
+  const selection = () => page.evaluate(() => document.getSelection().toString());
+  assert.equal(await selection(), 'const x0');
+  gate.resolve();
+  assert.match((await worker).url(), /\/dist\/browser\/assets\/highlight\.worker-[\w-]+\.js$/);
+  await additions.nth(1).locator('.hljs-keyword').waitFor();
+  assert.equal(await selection(), 'const x0', 'Highlighting must preserve a selection in the source');
+  assert.equal(await additions.first().locator('span').count(), 0);
+  await page.evaluate(() => document.getSelection().removeAllRanges());
+  await additions.first().locator('.hljs-keyword').waitFor();
+  assert.equal(await additions.first().textContent(), 'const x0 = "<img>"; // b');
+  assert.equal(await page.locator('.row code img').count(), 0);
+  assert.equal(await additions.last().locator('span').count(), 0);
+  await additions.last().scrollIntoViewIfNeeded();
+  await additions.last().locator('.hljs-keyword').waitFor();
+  assert.equal(await additions.last().textContent(), 'const x1999 = "<img>"; // b');
+  assert.ok(await page.locator('.row .hljs-keyword').count() < 100, 'Only visited rows should be highlighted');
   await page.locator('.file-nav button[title="src/browser/chips.ts"]').click();
   const slot = page.locator('.panel-content');
   const viewer = page.locator('.viewer-content');
@@ -276,7 +324,7 @@ try {
   await page.evaluate(() => window.fixture.dispose());
   assert.equal(await page.evaluate(() => window.fixture.styleRoots), 0);
   assert.deepEqual(errors, []);
-  console.log('Production browser checks passed: near-fit wheel scrolling, short/narrow slot fallback, resize and remount scroll restoration, horizontal panning, visible context anchors, short-slot editor focus, themes, sheets, drafts, attachment and style lifecycle.');
+  console.log('Production browser checks passed: worker loading, shadow selection and viewport highlighting, near-fit wheel scrolling, short/narrow slot fallback, resize and remount scroll restoration, horizontal panning, visible context anchors, short-slot editor focus, themes, sheets, drafts, attachment and style lifecycle.');
 } finally {
   await browser?.close();
   await server.close();

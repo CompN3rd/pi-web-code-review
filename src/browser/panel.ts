@@ -1,10 +1,11 @@
 import { LitElement, html, type PropertyValues } from "lit";
+import { sourceView, type SourceView } from "./sourceView.js";
 import { reviewStyles } from "./styles.js";
 import { readPreferences, writePreferences, type ReviewLayout, type ReviewPreferences } from "./preferences.js";
 import { createReviewText, type ReviewText } from "./localization.js";
 import type { FileTreeEntry, MarkdownRenderingCapability, WorkspacePanelContext } from "@jmfederico/pi-web/plugin-api";
 import { isGitSource, isWorkspacePath, MAX_FILES, MAX_TEXT_LENGTH, parseComparison, parseDiff, parsePaths, type GitComparison, type ReviewSource } from "../protocol.js";
-import { anchorInSnapshot, anchorLabel, randomId, ReviewStore, reviewMarkdown, snapshot, sourceLabel, workspaceKey, type Anchor, type Comment, type Row, type Snapshot } from "./model.js";
+import { anchorInSnapshot, anchorLabel, randomId, ReviewStore, reviewMarkdown, snapshot, sourceLabel, workspaceKey, type Anchor, type Comment, type Row } from "./model.js";
 import type { ReviewChips } from "./chips.js";
 
 interface Editor extends Anchor { body: string; hash: string; id?: string; createdAt?: number }
@@ -71,7 +72,8 @@ export class ReviewPanel extends LitElement {
   private comparing: AbortController | undefined;
   private directory = "";
   private entries: FileTreeEntry[] = [];
-  private view: Snapshot | undefined;
+  private view: SourceView | undefined;
+  private highlighting: AbortController | undefined;
   private editor: Editor | undefined;
   private comments: Comment[] = [];
   private error = "";
@@ -107,7 +109,13 @@ export class ReviewPanel extends LitElement {
     }
     // Reattaching the same panel is navigation, not a request to reset a comparison.
     if (this.view === undefined) void this.refresh();
-    else void this.loadList();
+    else {
+      // An invalidation can start a fresh read while detached. Keep it owned
+      // by openFile so it can finish here or be cancelled by navigation.
+      if (this.reading?.signal.aborted === true) this.viewLoading = false;
+      this.setView(this.view);
+      void this.loadList();
+    }
     const positions = new Map(this.scrollPositions);
     const outerPosition = this.outerPosition;
     const anchor = this.visibleLine;
@@ -149,7 +157,7 @@ export class ReviewPanel extends LitElement {
     this.layoutObserver?.disconnect();
     this.layoutObserver = undefined;
     this.closeDialog();
-    this.listing?.abort(); this.reading?.abort(); this.comparing?.abort();
+    this.listing?.abort(); this.reading?.abort(); this.comparing?.abort(); this.highlighting?.abort();
     super.disconnectedCallback();
   }
   protected override updated(changed: PropertyValues<this>): void {
@@ -286,12 +294,22 @@ export class ReviewPanel extends LitElement {
   private signal(controller: AbortController): AbortSignal {
     return this.lifetime === undefined ? controller.signal : AbortSignal.any([controller.signal, this.lifetime]);
   }
+  private setView(view: SourceView | undefined): void {
+    // Identical refreshes can keep both an in-flight worker and its viewport observer.
+    const reuse = view !== undefined && view.code === this.view?.code && this.highlighting?.signal.aborted === false;
+    this.view = view;
+    if (reuse) return;
+    this.highlighting?.abort();
+    if (view === undefined || !this.isConnected) return;
+    this.highlighting = new AbortController();
+    view.highlight(this.signal(this.highlighting));
+  }
   private async applyComparison(): Promise<void> {
-    const path = this.view?.path;
+    const previous = this.view;
     this.comparing?.abort(); this.listing?.abort(); this.reading?.abort();
     const controller = new AbortController(); this.comparing = controller;
     const signal = this.signal(controller);
-    this.comparison = undefined; this.view = undefined; this.entries = [];
+    this.comparison = undefined; this.setView(undefined); this.entries = [];
     this.listLoading = false; this.viewLoading = false; this.error = ""; this.requestUpdate();
     try {
       const peer = this.context.peer;
@@ -303,7 +321,7 @@ export class ReviewPanel extends LitElement {
       this.comparison = comparison;
       await this.loadList();
       signal.throwIfAborted();
-      if (path !== undefined) await this.openFile(path);
+      if (previous !== undefined) await this.openFile(previous.path, previous);
     } catch (error) { if (!signal.aborted) this.fail(error); }
     finally { if (this.comparing === controller) { this.comparing = undefined; this.requestUpdate(); } }
   }
@@ -338,7 +356,7 @@ export class ReviewPanel extends LitElement {
     } catch (error) { if (!signal.aborted) this.fail(error); }
     finally { if (this.listing === controller) { this.listLoading = false; this.requestUpdate(); } }
   }
-  private async openFile(path: string): Promise<void> {
+  private async openFile(path: string, previous = this.view): Promise<void> {
     this.reading?.abort();
     const controller = new AbortController(); this.reading = controller;
     const signal = this.signal(controller);
@@ -369,13 +387,13 @@ export class ReviewPanel extends LitElement {
         this.outerPosition = undefined; this.visibleLine = undefined;
         this.resetFileScroll = true;
       }
-      this.view = next;
+      this.setView(sourceView(next, previous));
       if (this.editor !== undefined) this.focusEditor = true;
       // Never attach an unfinished comment to refreshed or unrelated content.
       if (this.editor !== undefined && (this.editor.path !== path || this.editor.source !== source || this.editor.hash !== next.hash)) {
         this.notice = "The source changed. Your unfinished comment remains in the draft editor, but cannot be saved against this snapshot. Copy its text before cancelling.";
       }
-    } catch (error) { if (!signal.aborted) { this.view = undefined; this.fail(error); } }
+    } catch (error) { if (!signal.aborted) { this.setView(undefined); this.fail(error); } }
     finally { if (this.reading === controller) { this.viewLoading = false; this.requestUpdate(); } }
   }
   private async changeDiffContext(value: string): Promise<void> {
@@ -396,7 +414,7 @@ export class ReviewPanel extends LitElement {
     if (value !== "files" && !isGitSource(value)) return;
     this.comparing?.abort(); this.comparing = undefined;
     this.listing?.abort(); this.listLoading = false;
-    this.source = value; this.comparison = undefined; this.view = undefined; this.entries = [];
+    this.source = value; this.comparison = undefined; this.setView(undefined); this.entries = [];
     this.reading?.abort(); this.reading = undefined; this.viewLoading = false;
     if (value === "git-compare") void this.applyComparison(); else void this.loadList();
   }
@@ -451,7 +469,7 @@ export class ReviewPanel extends LitElement {
     this.focusEditor = true;
     this.comparing?.abort(); this.comparing = undefined;
     this.source = comment.source; this.comparison = comment.comparison;
-    this.view = undefined; this.entries = [];
+    this.setView(undefined); this.entries = [];
     if (comment.comparison !== undefined) {
       this.baseRef = comment.comparison.baseRef; this.headRef = comment.comparison.headRef; this.comparisonMode = comment.comparison.mode;
     }
@@ -618,14 +636,14 @@ export class ReviewPanel extends LitElement {
       ${view === undefined ? null : html`<div class="file-heading"><h3 title=${view.path}>${view.path}</h3><span class="hint" title=${t(sourceLabel(view.source, view.comparison))}>${t(sourceLabel(view.source, view.comparison))}</span></div>`}
       </div>
       <div class="viewer-content" dir="ltr">
-      ${view === undefined ? html`<div class="empty-state" dir=${this.text.direction}><h3>${t(this.viewLoading ? "opening" : "chooseStart")}</h3><p>${t("chooseHelp")}</p></div>` : html`<div class="code" dir="ltr" aria-label=${t("source")} aria-busy=${String(this.viewLoading)}>${view.rows.map((row) => {
+      ${view === undefined ? html`<div class="empty-state" dir=${this.text.direction}><h3>${t(this.viewLoading ? "opening" : "chooseStart")}</h3><p>${t("chooseHelp")}</p></div>` : html`<div class="code" dir="ltr" aria-label=${t("source")} aria-busy=${String(this.viewLoading)}>${view.rows.map((row, index) => {
           const anchor = row.line === undefined || row.side === undefined ? undefined : { path: view.path, source: view.source, side: row.side, start: row.line, end: row.line };
           const selected = anchor !== undefined && this.editor?.path === view.path && this.editor.source === view.source && this.editor.hash === view.hash
             && this.editor.side === row.side && anchor.start >= this.editor.start && anchor.start <= this.editor.end;
           const comments = anchor === undefined ? [] : this.comments.filter((comment) => comment.path === view.path && comment.source === view.source && comment.hash === view.hash && comment.side === row.side && comment.start === row.line);
           return html`<div class=${`row ${row.kind}${selected ? " selected" : ""}`}>
             ${anchor === undefined ? html`<span class="line"></span>` : html`<button class="line" aria-label=${t(row.side === "old" ? "deletedLine" : "currentLine", { line: row.line ?? 0 })} aria-pressed=${String(selected)} ?disabled=${this.viewLoading} @click=${(event: MouseEvent) => { this.selectLine(row, event.shiftKey); }}>${row.line}</button>`}
-            <span class="sign" aria-hidden="true">${row.kind === "add" ? "+" : row.kind === "remove" ? "−" : ""}</span><code>${(isGitSource(view.source) && row.kind !== "meta" ? row.text.slice(1) : row.text) || " "}</code>
+            <span class="sign" aria-hidden="true">${row.kind === "add" ? "+" : row.kind === "remove" ? "−" : ""}</span>${view.code[index]}
             ${comments.length === 0 ? null : html`<button class="comment-marker" aria-label=${t("viewComments", { count: comments.length, line: row.line ?? 0 })} @click=${() => { this.openDialog("notes"); }}>${comments.length}</button>`}
           </div>${inlineEditor && this.editor?.side === row.side && this.editor?.start === row.line ? this.renderEditor() : null}${comments.map((comment) => html`<div class="inline-comment">${this.renderMarkdown(comment.body)}<div class="toolbar"><button class="ui-button" ?disabled=${this.saving} @click=${() => { this.editComment(comment); }}>${t("editComment")}</button></div></div>`)}`;
         })}</div>${view.rows.length === 0 ? html`<p class="notice">${t("noLines")}</p>` : null}`}

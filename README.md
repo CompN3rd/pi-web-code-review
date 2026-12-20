@@ -4,7 +4,7 @@ A standalone Review tab for workspace files, staged/unstaged Git changes, and ac
 
 ## Requirements and installation
 
-Version **0.4.2** requires **PI WEB >=1.202611.1**, Node.js **>=22.19.0**, and Git for staged/unstaged and revision-comparison review. Checked against PI WEB `1.202611.1`; CI also checks the latest published host.
+Version **0.5.0** requires **PI WEB >=1.202611.1**, Node.js **>=22.19.0**, and Git for staged/unstaged and revision-comparison review. Checked against PI WEB `1.202611.1`; CI also checks the latest published host.
 
 Install `npm:@compn3rd/pi-web-code-review` through **Settings → Pi packages** on the target machine, then enable **Code Review** in **Settings → PI WEB plugins**. For local builds and manual installation, see the [usage guide](docs/usage.md).
 
@@ -26,6 +26,8 @@ The layout and **Wrap code** preference are saved for this browser, across works
 Screenshots render the production bundle with sample backend data, not a live PI WEB host. Phone captures use Chromium at phone viewport sizes, not real devices.
 
 ## Keep your place and expand diffs
+
+Review automatically colors syntax in supported files and Git diffs using the active theme. A background worker processes each side of a diff separately. Source stays readable while highlighting loads, and unsupported languages or exceptionally dense code stay plain.
 
 Returning from chat to Review in the same workspace preserves the file, draft, frozen comparison and scroll position. Git views offer **3 / 20 / 100 context lines** or **Whole file**, with changes still highlighted. Navigation state is in memory; reloads and workspace switches reset it. Existing file-size limits still apply.
 

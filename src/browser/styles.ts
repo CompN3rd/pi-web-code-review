@@ -56,6 +56,11 @@ export const reviewStyles = css`
   .notes-switch { display: none; }
   .file-step { min-width: 32px; }
   .code { min-width: 0; }
+  code :is(.hljs-comment, .hljs-quote) { color: var(--pi-syntax-comment, var(--review-muted)); }
+  code :is(.hljs-keyword, .hljs-literal, .hljs-tag, .hljs-name, .hljs-section, .hljs-selector-tag) { color: var(--pi-syntax-keyword, var(--review-accent)); }
+  code :is(.hljs-string, .hljs-regexp, .hljs-attr, .hljs-attribute, .hljs-symbol) { color: var(--pi-syntax-string, var(--pi-success, #7cba83)); }
+  code :is(.hljs-number, .hljs-variable, .hljs-built_in, .hljs-type) { color: var(--pi-syntax-number, var(--pi-warning, #d5a75b)); }
+  code :is(.hljs-title, .hljs-selector-id, .hljs-selector-class, .hljs-meta) { color: var(--pi-syntax-title, var(--review-accent)); }
   .row { display: flex; align-items: stretch; width: max-content; min-width: 100%; font: 12px var(--pi-mono, ui-monospace, monospace); line-height: 1.8; }
   .row code { white-space: pre; padding: 3px 10px 3px 0; font: inherit; }
   .line { flex: 0 0 44px; width: 44px; align-self: stretch; border: 0; border-radius: 0; background: transparent; color: var(--review-muted); padding: 3px 8px; font: inherit; text-align: right; }
